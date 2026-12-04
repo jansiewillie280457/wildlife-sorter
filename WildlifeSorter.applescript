@@ -49,12 +49,12 @@ on sortFolder(f)
 	try
 		repeat
 			delay 1
-			set st to do shell script "cat " & quoted form of statusFile & " 2>/dev/null || true"
-			if st starts with "DONE" then
-				set finalText to st
+			set statusText to do shell script "cat " & quoted form of statusFile & " 2>/dev/null || true"
+			if statusText starts with "DONE" then
+				set finalText to statusText
 				exit repeat
 			end if
-			set w to words of st
+			set w to words of statusText
 			if (count of w) > 0 then
 				set kind to item 1 of w
 				if kind is "FINDING" then
@@ -73,8 +73,8 @@ on sortFolder(f)
 			end if
 			if (do shell script "kill -0 " & pid & " 2>/dev/null && echo yes || echo no") is "no" then
 				delay 1
-				set st to do shell script "cat " & quoted form of statusFile & " 2>/dev/null || true"
-				if st starts with "DONE" then set finalText to st
+				set statusText to do shell script "cat " & quoted form of statusFile & " 2>/dev/null || true"
+				if statusText starts with "DONE" then set finalText to statusText
 				exit repeat
 			end if
 		end repeat
