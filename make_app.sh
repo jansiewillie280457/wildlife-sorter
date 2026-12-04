@@ -11,7 +11,7 @@ DIR="$(pwd)"
 
 if [ "$UPDATE" = "1" ]; then
   echo "Downloading the newest version..."
-  BASE="https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/main"
+  BASE="https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/${WS_REF:-main}"
   for f in wildlife_sorter.py species.csv WildlifeSorter.applescript make_app.sh "1 - Install (run once).command" "2 - Sort My Photos.command" "READ ME.txt"; do
     url="$BASE/$(printf '%s' "$f" | sed 's/ /%20/g; s/(/%28/g; s/)/%29/g')"
     curl -fsSL "$url" -o "$f.new" && mv "$f.new" "$f" || { rm -f "$f.new"; echo "  could not update $f"; }

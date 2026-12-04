@@ -56,12 +56,12 @@ on sortFolder(f)
 			end if
 			set w to words of statusText
 			if (count of w) > 0 then
-				set kind to item 1 of w
-				if kind is "FINDING" then
+				set kindWord to item 1 of w
+				if kindWord is "FINDING" then
 					set progress additional description to "Looking for photos..."
-				else if kind is "LOADING" then
+				else if kindWord is "LOADING" then
 					set progress additional description to "Starting the AI (about a minute)..."
-				else if kind is "RUN" and (count of w) ≥ 3 then
+				else if kindWord is "RUN" and (count of w) ≥ 3 then
 					set n to (item 2 of w) as integer
 					set total to (item 3 of w) as integer
 					set progress total steps to total
