@@ -31,6 +31,171 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+
+# ----------------------------------------------------------------------------- taxonomy
+# BioCLIP was trained on full taxonomic names, so giving it the whole tree
+# (class, order, family) keeps groups apart: owls vs eagles, mongooses vs genets.
+def _m(names, phylum, cls, order, family):
+    return {n: (phylum, cls, order, family) for n in names.split()}
+
+TAXONOMY = {}
+C = "Chordata"
+for args in [
+    # ---- mammals
+    ("Panthera Acinonyx Caracal Leptailurus Felis", C, "Mammalia", "Carnivora", "Felidae"),
+    ("Crocuta Parahyaena Proteles", C, "Mammalia", "Carnivora", "Hyaenidae"),
+    ("Lycaon Canis Otocyon Vulpes", C, "Mammalia", "Carnivora", "Canidae"),
+    ("Mellivora Ictonyx Aonyx Hydrictis", C, "Mammalia", "Carnivora", "Mustelidae"),
+    ("Civettictis Genetta", C, "Mammalia", "Carnivora", "Viverridae"),
+    ("Suricata Mungos Helogale Herpestes Cynictis Atilax Ichneumia", C, "Mammalia", "Carnivora", "Herpestidae"),
+    ("Arctocephalus", C, "Mammalia", "Carnivora", "Otariidae"),
+    ("Loxodonta", C, "Mammalia", "Proboscidea", "Elephantidae"),
+    ("Ceratotherium Diceros", C, "Mammalia", "Perissodactyla", "Rhinocerotidae"),
+    ("Equus", C, "Mammalia", "Perissodactyla", "Equidae"),
+    ("Hippopotamus", C, "Mammalia", "Artiodactyla", "Hippopotamidae"),
+    ("Giraffa", C, "Mammalia", "Artiodactyla", "Giraffidae"),
+    ("Phacochoerus Potamochoerus", C, "Mammalia", "Artiodactyla", "Suidae"),
+    ("Syncerus Aepyceros Tragelaphus Taurotragus Hippotragus Oryx Connochaetes Alcelaphus "
+     "Damaliscus Antidorcas Kobus Redunca Pelea Oreotragus Raphicerus Sylvicapra Cephalophus "
+     "Philantomba Neotragus Ourebia", C, "Mammalia", "Artiodactyla", "Bovidae"),
+    ("Eubalaena", C, "Mammalia", "Artiodactyla", "Balaenidae"),
+    ("Megaptera", C, "Mammalia", "Artiodactyla", "Balaenopteridae"),
+    ("Tursiops", C, "Mammalia", "Artiodactyla", "Delphinidae"),
+    ("Papio Chlorocebus Cercopithecus", C, "Mammalia", "Primates", "Cercopithecidae"),
+    ("Otolemur Galago", C, "Mammalia", "Primates", "Galagidae"),
+    ("Procavia", C, "Mammalia", "Hyracoidea", "Procaviidae"),
+    ("Orycteropus", C, "Mammalia", "Tubulidentata", "Orycteropodidae"),
+    ("Smutsia", C, "Mammalia", "Pholidota", "Manidae"),
+    ("Hystrix", C, "Mammalia", "Rodentia", "Hystricidae"),
+    ("Pedetes", C, "Mammalia", "Rodentia", "Pedetidae"),
+    ("Paraxerus Xerus", C, "Mammalia", "Rodentia", "Sciuridae"),
+    ("Rhabdomys", C, "Mammalia", "Rodentia", "Muridae"),
+    ("Lepus", C, "Mammalia", "Lagomorpha", "Leporidae"),
+    # ---- birds: non-passerines
+    ("Struthio", C, "Aves", "Struthioniformes", "Struthionidae"),
+    ("Ardeotis Neotis Afrotis Lophotis Lissotis", C, "Aves", "Otidiformes", "Otididae"),
+    ("Sagittarius", C, "Aves", "Accipitriformes", "Sagittariidae"),
+    ("Polemaetus Aquila Hieraaetus Stephanoaetus Terathopius Circaetus Haliaeetus Lophaetus "
+     "Clanga Elanus Milvus Buteo Kaupifalco Polyboroides Micronisus Melierax Accipiter Circus "
+     "Gyps Torgos Trigonoceps Necrosyrtes Gypaetus", C, "Aves", "Accipitriformes", "Accipitridae"),
+    ("Pandion", C, "Aves", "Accipitriformes", "Pandionidae"),
+    ("Falco Polihierax", C, "Aves", "Falconiformes", "Falconidae"),
+    ("Bubo Scotopelia Ptilopsis Otus Glaucidium Asio Strix", C, "Aves", "Strigiformes", "Strigidae"),
+    ("Tyto", C, "Aves", "Strigiformes", "Tytonidae"),
+    ("Caprimulgus", C, "Aves", "Caprimulgiformes", "Caprimulgidae"),
+    ("Apus Cypsiurus", C, "Aves", "Apodiformes", "Apodidae"),
+    ("Bucorvus", C, "Aves", "Bucerotiformes", "Bucorvidae"),
+    ("Tockus Lophoceros Bycanistes", C, "Aves", "Bucerotiformes", "Bucerotidae"),
+    ("Upupa", C, "Aves", "Bucerotiformes", "Upupidae"),
+    ("Phoeniculus Rhinopomastus", C, "Aves", "Bucerotiformes", "Phoeniculidae"),
+    ("Coracias Eurystomus", C, "Aves", "Coraciiformes", "Coraciidae"),
+    ("Halcyon Ispidina Corythornis Ceryle Megaceryle", C, "Aves", "Coraciiformes", "Alcedinidae"),
+    ("Merops", C, "Aves", "Coraciiformes", "Meropidae"),
+    ("Corythaixoides Gallirex Tauraco", C, "Aves", "Musophagiformes", "Musophagidae"),
+    ("Centropus Chrysococcyx Clamator", C, "Aves", "Cuculiformes", "Cuculidae"),
+    ("Colius Urocolius", C, "Aves", "Coliiformes", "Coliidae"),
+    ("Lybius Tricholaema Trachyphonus", C, "Aves", "Piciformes", "Lybiidae"),
+    ("Campethera Chloropicus Dendropicos", C, "Aves", "Piciformes", "Picidae"),
+    ("Indicator", C, "Aves", "Piciformes", "Indicatoridae"),
+    ("Columba Treron Streptopelia Spilopelia Oena Turtur", C, "Aves", "Columbiformes", "Columbidae"),
+    ("Pterocles", C, "Aves", "Pterocliformes", "Pteroclidae"),
+    ("Poicephalus", C, "Aves", "Psittaciformes", "Psittacidae"),
+    ("Agapornis", C, "Aves", "Psittaciformes", "Psittaculidae"),
+    ("Numida Guttera", C, "Aves", "Galliformes", "Numididae"),
+    ("Pternistis Ortygornis Campocolinus", C, "Aves", "Galliformes", "Phasianidae"),
+    ("Alopochen Plectropterus Sarkidiornis Dendrocygna Anas Tadorna Spatula", C, "Aves", "Anseriformes", "Anatidae"),
+    ("Tachybaptus", C, "Aves", "Podicipediformes", "Podicipedidae"),
+    ("Microcarbo Phalacrocorax", C, "Aves", "Suliformes", "Phalacrocoracidae"),
+    ("Anhinga", C, "Aves", "Suliformes", "Anhingidae"),
+    ("Morus", C, "Aves", "Suliformes", "Sulidae"),
+    ("Pelecanus", C, "Aves", "Pelecaniformes", "Pelecanidae"),
+    ("Ardea Egretta Bubulcus Ardeola Butorides Nycticorax", C, "Aves", "Pelecaniformes", "Ardeidae"),
+    ("Scopus", C, "Aves", "Pelecaniformes", "Scopidae"),
+    ("Threskiornis Bostrychia Plegadis Geronticus Platalea", C, "Aves", "Pelecaniformes", "Threskiornithidae"),
+    ("Mycteria Ephippiorhynchus Leptoptilos Ciconia Anastomus", C, "Aves", "Ciconiiformes", "Ciconiidae"),
+    ("Phoenicopterus Phoeniconaias", C, "Aves", "Phoenicopteriformes", "Phoenicopteridae"),
+    ("Balearica Grus", C, "Aves", "Gruiformes", "Gruidae"),
+    ("Fulica Gallinula Porphyrio Zapornia", C, "Aves", "Gruiformes", "Rallidae"),
+    ("Actophilornis", C, "Aves", "Charadriiformes", "Jacanidae"),
+    ("Vanellus Charadrius", C, "Aves", "Charadriiformes", "Charadriidae"),
+    ("Burhinus", C, "Aves", "Charadriiformes", "Burhinidae"),
+    ("Himantopus Recurvirostra", C, "Aves", "Charadriiformes", "Recurvirostridae"),
+    ("Actitis Tringa Calidris", C, "Aves", "Charadriiformes", "Scolopacidae"),
+    ("Rhinoptilus Cursorius", C, "Aves", "Charadriiformes", "Glareolidae"),
+    ("Chroicocephalus Larus Hydroprogne Thalasseus Chlidonias", C, "Aves", "Charadriiformes", "Laridae"),
+    ("Spheniscus", C, "Aves", "Sphenisciformes", "Spheniscidae"),
+    # ---- birds: passerines
+    ("Dicrurus", C, "Aves", "Passeriformes", "Dicruridae"),
+    ("Urolestes Lanius Eurocephalus", C, "Aves", "Passeriformes", "Laniidae"),
+    ("Prionops", C, "Aves", "Passeriformes", "Vangidae"),
+    ("Nilaus Dryoscopus Laniarius Telophorus Chlorophoneus Malaconotus Tchagra", C, "Aves", "Passeriformes", "Malaconotidae"),
+    ("Batis", C, "Aves", "Passeriformes", "Platysteiridae"),
+    ("Terpsiphone", C, "Aves", "Passeriformes", "Monarchidae"),
+    ("Melaenornis Muscicapa Cossypha Cercotrichas Oenanthe Myrmecocichla Saxicola Thamnolaea", C, "Aves", "Passeriformes", "Muscicapidae"),
+    ("Oriolus", C, "Aves", "Passeriformes", "Oriolidae"),
+    ("Corvus", C, "Aves", "Passeriformes", "Corvidae"),
+    ("Lamprotornis Cinnyricinclus Creatophora Onychognathus Acridotheres", C, "Aves", "Passeriformes", "Sturnidae"),
+    ("Buphagus", C, "Aves", "Passeriformes", "Buphagidae"),
+    ("Turdoides", C, "Aves", "Passeriformes", "Leiothrichidae"),
+    ("Pycnonotus Andropadus", C, "Aves", "Passeriformes", "Pycnonotidae"),
+    ("Turdus", C, "Aves", "Passeriformes", "Turdidae"),
+    ("Cisticola Prinia Apalis Camaroptera", C, "Aves", "Passeriformes", "Cisticolidae"),
+    ("Sylvietta", C, "Aves", "Passeriformes", "Macrosphenidae"),
+    ("Zosterops", C, "Aves", "Passeriformes", "Zosteropidae"),
+    ("Melaniparus", C, "Aves", "Passeriformes", "Paridae"),
+    ("Anthoscopus", C, "Aves", "Passeriformes", "Remizidae"),
+    ("Hirundo Cecropis Ptyonoprogne", C, "Aves", "Passeriformes", "Hirundinidae"),
+    ("Mirafra Calendulauda Chersomanes Eremopterix", C, "Aves", "Passeriformes", "Alaudidae"),
+    ("Motacilla Macronyx Anthus", C, "Aves", "Passeriformes", "Motacillidae"),
+    ("Cinnyris Chalcomitra Hedydipna Nectarinia Anthobaphes", C, "Aves", "Passeriformes", "Nectariniidae"),
+    ("Promerops", C, "Aves", "Passeriformes", "Promeropidae"),
+    ("Passer Gymnoris", C, "Aves", "Passeriformes", "Passeridae"),
+    ("Plocepasser Philetairus Bubalornis Ploceus Amblyospiza Sporopipes Quelea Euplectes", C, "Aves", "Passeriformes", "Ploceidae"),
+    ("Vidua", C, "Aves", "Passeriformes", "Viduidae"),
+    ("Uraeginthus Granatina Estrilda Pytilia Lagonosticta Spermestes Amadina", C, "Aves", "Passeriformes", "Estrildidae"),
+    ("Crithagra Serinus", C, "Aves", "Passeriformes", "Fringillidae"),
+    ("Emberiza", C, "Aves", "Passeriformes", "Emberizidae"),
+    # ---- reptiles & frogs
+    ("Crocodylus", C, "Reptilia", "Crocodylia", "Crocodylidae"),
+    ("Varanus", C, "Reptilia", "Squamata", "Varanidae"),
+    ("Chamaeleo", C, "Reptilia", "Squamata", "Chamaeleonidae"),
+    ("Acanthocercus Agama", C, "Reptilia", "Squamata", "Agamidae"),
+    ("Trachylepis", C, "Reptilia", "Squamata", "Scincidae"),
+    ("Python", C, "Reptilia", "Squamata", "Pythonidae"),
+    ("Dendroaspis Naja", C, "Reptilia", "Squamata", "Elapidae"),
+    ("Bitis", C, "Reptilia", "Squamata", "Viperidae"),
+    ("Dispholidus", C, "Reptilia", "Squamata", "Colubridae"),
+    ("Stigmochelys", C, "Reptilia", "Testudines", "Testudinidae"),
+    ("Pelomedusa Pelusios", C, "Reptilia", "Testudines", "Pelomedusidae"),
+    ("Chiromantis", C, "Amphibia", "Anura", "Rhacophoridae"),
+    ("Sclerophrys", C, "Amphibia", "Anura", "Bufonidae"),
+]:
+    TAXONOMY.update(_m(*args))
+
+# Names that are a whole group rather than a species: their full lineage.
+GROUPS = {
+    "Chiroptera": "Animalia Chordata Mammalia Chiroptera",
+    "Lepidoptera": "Animalia Arthropoda Insecta Lepidoptera",
+    "Scarabaeinae": "Animalia Arthropoda Insecta Coleoptera Scarabaeidae Scarabaeinae",
+    "Odonata": "Animalia Arthropoda Insecta Odonata",
+    "Araneae": "Animalia Arthropoda Arachnida Araneae",
+}
+
+
+def lineage(scientific):
+    """'Circaetus cinereus' -> 'Animalia Chordata Aves Accipitriformes Accipitridae Circaetus cinereus'"""
+    scientific = (scientific or "").strip()
+    if not scientific:
+        return ""
+    if scientific in GROUPS:
+        return GROUPS[scientific]
+    genus = scientific.split()[0]
+    t = TAXONOMY.get(genus)
+    if not t:
+        return ""
+    return " ".join(("Animalia",) + t + (scientific,))
+
+
 HERE = Path(__file__).resolve().parent
 
 PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif"}
@@ -102,9 +267,14 @@ def prompts_for(label):
     if not label.is_animal:
         return [NO_ANIMAL_PROMPTS[label.common]]
     p = [f"a photo of {label.common}."]
-    if label.scientific:
+    full = lineage(label.scientific)
+    if full:
+        # BioCLIP's own training formats: taxonomic, and taxonomic + common name
+        p.append(f"a photo of {full}.")
+        p.append(f"a photo of {full} with common name {label.common}.")
+    elif label.scientific:
         p.append(f"a photo of {label.scientific}.")
-        p.append(f"a photo of {label.scientific}, also known as {label.common}.")
+        p.append(f"a photo of {label.scientific} with common name {label.common}.")
     return p
 
 
@@ -133,7 +303,7 @@ class Classifier:
 
     def _text_features(self, tokenizer, model_key, cache_dir):
         torch = self.torch
-        key = hashlib.sha1(("v2|" + model_key + "|" + "|".join(
+        key = hashlib.sha1(("v3|" + model_key + "|" + "|".join(
             f"{l.group}/{l.common}/{l.scientific}" for l in self.labels)).encode()).hexdigest()[:16]
         cache = Path(cache_dir) / f"text_{key}.pt"
         if cache.exists():
