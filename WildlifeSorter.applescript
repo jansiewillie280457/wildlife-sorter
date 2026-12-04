@@ -31,9 +31,22 @@ on sortFolder(f)
 	end if
 	set dstPath to parentPath & "/" & folderName & " - Sorted"
 
-	set answer to button returned of (display dialog "Sort the photos in  \"" & folderName & "\"?" & return & return & "Sorted copies go into a new folder next to it:" & return & "\"" & folderName & " - Sorted\"" & return & return & "Your original photos are not changed. You can stop at any time and drop the folder again later to carry on." buttons {"Cancel", "Test 200 photos", "Sort"} default button "Sort" cancel button "Cancel" with title "Wildlife Sorter")
+	set choiceMode to button returned of (display dialog "Sort the photos in  \"" & folderName & "\"?" & return & return & "Sorted copies go into a new folder next to it:" & return & "\"" & folderName & " - Sorted\"" & return & return & "Your original photos are not changed. You can stop at any time and drop the folder again later to carry on." buttons {"Cancel", "Test 200 photos", "Sort"} default button "Sort" cancel button "Cancel" with title "Wildlife Sorter")
 	set extra to ""
-	if answer is "Test 200 photos" then set extra to " --limit 200"
+	if choiceMode is "Test 200 photos" then set extra to " --limit 200"
+
+	-- Sorted before? Offer to carry on or start again (the old result is kept, renamed).
+	if (do shell script "test -f " & quoted form of (dstPath & "/_sorting_log.csv") & " && echo yes || echo no") is "yes" then
+		set choiceAgain to button returned of (display dialog "This folder was sorted before." & return & return & "Carry on: only sort photos that were not done yet." & return & "Start again: sort everything again with the newest version (the old sorted folder is kept, renamed to \"(old)\")." buttons {"Cancel", "Start again", "Carry on"} default button "Carry on" cancel button "Cancel" with title "Wildlife Sorter")
+		if choiceAgain is "Start again" then
+			do shell script "D=" & quoted form of dstPath & "; N=\"$D (old)\"; i=2; while [ -e \"$N\" ]; do N=\"$D (old $i)\"; i=$((i+1)); done; mv \"$D\" \"$N\""
+		end if
+	end if
+
+	-- Quietly fetch the newest program from GitHub (skipped when offline)
+	try
+		do shell script "cd " & quoted form of programFolder & " && B=https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/main && for f in wildlife_sorter.py species.csv; do curl -fsS --max-time 15 \"$B/$f\" -o \"$f.new\" || { rm -f \"$f.new\"; continue; }; if [ \"$f\" = wildlife_sorter.py ] && ! venv/bin/python -m py_compile \"$f.new\"; then rm -f \"$f.new\"; continue; fi; mv \"$f.new\" \"$f\"; done; true"
+	end try
 
 	set statusFile to dstPath & "/_progress.txt"
 	set outFile to dstPath & "/_program_output.txt"

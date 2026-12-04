@@ -155,12 +155,25 @@ class Classifier:
     def classify(self, images):
         """images: list of PIL images -> list of [(label_index, probability), ...] top 3"""
         torch = self.torch
-        batch = torch.stack([self.preprocess(im) for im in images]).to(self.device)
+        # Look twice: the whole photo, and zoomed in on the middle (where the
+        # photographer usually puts the animal). Small birds get far more detail.
+        views = []
+        for im in images:
+            w, h = im.size
+            cw, ch = int(w * 0.55), int(h * 0.55)
+            left, top = (w - cw) // 2, (h - ch) // 2
+            views.append(self.preprocess(im))
+            views.append(self.preprocess(im.crop((left, top, left + cw, top + ch))))
+        batch = torch.stack(views).to(self.device)
         with torch.no_grad():
             f = self.model.encode_image(batch)
             f = f / f.norm(dim=-1, keepdim=True)
             logits = 100.0 * f @ self.text_features.T
-            probs = logits.softmax(dim=-1).cpu()
+            p = logits.softmax(dim=-1).cpu().view(len(images), 2, -1)
+            # use whichever view the AI is more certain about, blended with the other
+            sure = p.max(dim=-1).values                      # [n, 2]
+            wts = torch.softmax(sure * 4, dim=1).unsqueeze(-1)
+            probs = (p * wts).sum(dim=1)
         out = []
         for p in probs:
             vals, idx = p.topk(3)
@@ -182,10 +195,10 @@ def load_image(path):
             img = Image.fromarray(thumb.data)
     else:
         img = Image.open(path)
-    img.draft("RGB", (600, 600))  # decode big JPEGs at reduced size: much faster
+    img.draft("RGB", (900, 900))  # decode big JPEGs at reduced size: much faster
     img = ImageOps.exif_transpose(img)
     img = img.convert("RGB")
-    img.thumbnail((600, 600))
+    img.thumbnail((900, 900))
     return img
 
 
@@ -198,6 +211,7 @@ def find_photos(sources, exclude):
                 dirs[:] = []
                 continue
             dirs[:] = sorted(d for d in dirs if not d.startswith(".")
+                             and " - Sorted" not in d          # our own output folders
                              and not d.endswith((".photoslibrary", ".lrlibrary", ".lrdata")))
             for fn in sorted(files):
                 if fn.startswith("."):
@@ -304,7 +318,7 @@ def main():
     ap.add_argument("--tag-originals", action="store_true",
                     help="Also add species keywords to your original files.")
     ap.add_argument("--species", default=str(HERE / "species.csv"))
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--limit", type=int, default=0, help="Only do this many photos (for a test).")
     ap.add_argument("--download-only", action="store_true", help="Just download the AI model.")
     ap.add_argument("--status-file", help="Write progress here (used by the Wildlife Sorter app).")
