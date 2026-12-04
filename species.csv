@@ -1,0 +1,459 @@
+group,common_name,scientific_name
+Mammals,Leopard,Panthera pardus
+Mammals,Lion,Panthera leo
+Mammals,Cheetah,Acinonyx jubatus
+Mammals,Caracal,Caracal caracal
+Mammals,Serval,Leptailurus serval
+Mammals,African Wildcat,Felis lybica
+Mammals,Black-footed Cat,Felis nigripes
+Mammals,Spotted Hyena,Crocuta crocuta
+Mammals,Brown Hyena,Parahyaena brunnea
+Mammals,Aardwolf,Proteles cristatus
+Mammals,African Wild Dog,Lycaon pictus
+Mammals,Black-backed Jackal,Canis mesomelas
+Mammals,Side-striped Jackal,Canis adustus
+Mammals,Bat-eared Fox,Otocyon megalotis
+Mammals,Cape Fox,Vulpes chama
+Mammals,Honey Badger,Mellivora capensis
+Mammals,African Civet,Civettictis civetta
+Mammals,Large-spotted Genet,Genetta maculata
+Mammals,Small-spotted Genet,Genetta genetta
+Mammals,Meerkat,Suricata suricatta
+Mammals,Banded Mongoose,Mungos mungo
+Mammals,Dwarf Mongoose,Helogale parvula
+Mammals,Slender Mongoose,Herpestes sanguineus
+Mammals,Yellow Mongoose,Cynictis penicillata
+Mammals,Water Mongoose,Atilax paludinosus
+Mammals,White-tailed Mongoose,Ichneumia albicauda
+Mammals,Cape Grey Mongoose,Herpestes pulverulentus
+Mammals,Striped Polecat,Ictonyx striatus
+Mammals,Cape Clawless Otter,Aonyx capensis
+Mammals,Spotted-necked Otter,Hydrictis maculicollis
+Mammals,African Elephant,Loxodonta africana
+Mammals,White Rhinoceros,Ceratotherium simum
+Mammals,Black Rhinoceros,Diceros bicornis
+Mammals,Hippopotamus,Hippopotamus amphibius
+Mammals,Giraffe,Giraffa camelopardalis
+Mammals,Plains Zebra,Equus quagga
+Mammals,Mountain Zebra,Equus zebra
+Mammals,African Buffalo,Syncerus caffer
+Mammals,Common Warthog,Phacochoerus africanus
+Mammals,Bushpig,Potamochoerus larvatus
+Mammals,Impala,Aepyceros melampus
+Mammals,Greater Kudu,Tragelaphus strepsiceros
+Mammals,Nyala,Tragelaphus angasii
+Mammals,Bushbuck,Tragelaphus scriptus
+Mammals,Common Eland,Taurotragus oryx
+Mammals,Sable Antelope,Hippotragus niger
+Mammals,Roan Antelope,Hippotragus equinus
+Mammals,Gemsbok,Oryx gazella
+Mammals,Blue Wildebeest,Connochaetes taurinus
+Mammals,Black Wildebeest,Connochaetes gnou
+Mammals,Red Hartebeest,Alcelaphus caama
+Mammals,Tsessebe,Damaliscus lunatus
+Mammals,Blesbok,Damaliscus pygargus
+Mammals,Springbok,Antidorcas marsupialis
+Mammals,Waterbuck,Kobus ellipsiprymnus
+Mammals,Red Lechwe,Kobus leche
+Mammals,Common Reedbuck,Redunca arundinum
+Mammals,Mountain Reedbuck,Redunca fulvorufula
+Mammals,Grey Rhebok,Pelea capreolus
+Mammals,Klipspringer,Oreotragus oreotragus
+Mammals,Steenbok,Raphicerus campestris
+Mammals,Sharpe's Grysbok,Raphicerus sharpei
+Mammals,Common Duiker,Sylvicapra grimmia
+Mammals,Red Duiker,Cephalophus natalensis
+Mammals,Blue Duiker,Philantomba monticola
+Mammals,Suni,Neotragus moschatus
+Mammals,Oribi,Ourebia ourebi
+Mammals,Chacma Baboon,Papio ursinus
+Mammals,Vervet Monkey,Chlorocebus pygerythrus
+Mammals,Samango Monkey,Cercopithecus albogularis
+Mammals,Thick-tailed Bushbaby,Otolemur crassicaudatus
+Mammals,Southern Lesser Galago,Galago moholi
+Mammals,Rock Hyrax,Procavia capensis
+Mammals,Aardvark,Orycteropus afer
+Mammals,Ground Pangolin,Smutsia temminckii
+Mammals,Cape Porcupine,Hystrix africaeaustralis
+Mammals,Scrub Hare,Lepus saxatilis
+Mammals,Cape Hare,Lepus capensis
+Mammals,Springhare,Pedetes capensis
+Mammals,Tree Squirrel,Paraxerus cepapi
+Mammals,Cape Ground Squirrel,Xerus inauris
+Mammals,Four-striped Grass Mouse,Rhabdomys pumilio
+Mammals,Bat,Chiroptera
+Mammals,Cape Fur Seal,Arctocephalus pusillus
+Mammals,Southern Right Whale,Eubalaena australis
+Mammals,Humpback Whale,Megaptera novaeangliae
+Mammals,Bottlenose Dolphin,Tursiops aduncus
+Birds,Common Ostrich,Struthio camelus
+Birds,Kori Bustard,Ardeotis kori
+Birds,Ludwig's Bustard,Neotis ludwigii
+Birds,Northern Black Korhaan,Afrotis afraoides
+Birds,Red-crested Korhaan,Lophotis ruficrista
+Birds,Black-bellied Bustard,Lissotis melanogaster
+Birds,Secretarybird,Sagittarius serpentarius
+Birds,Southern Ground Hornbill,Bucorvus leadbeateri
+Birds,Southern Yellow-billed Hornbill,Tockus leucomelas
+Birds,Southern Red-billed Hornbill,Tockus rufirostris
+Birds,African Grey Hornbill,Lophoceros nasutus
+Birds,Crowned Hornbill,Lophoceros alboterminatus
+Birds,Trumpeter Hornbill,Bycanistes bucinator
+Birds,Lilac-breasted Roller,Coracias caudatus
+Birds,European Roller,Coracias garrulus
+Birds,Purple Roller,Coracias naevius
+Birds,Broad-billed Roller,Eurystomus glaucurus
+Birds,African Hoopoe,Upupa africana
+Birds,Green Wood Hoopoe,Phoeniculus purpureus
+Birds,Common Scimitarbill,Rhinopomastus cyanomelas
+Birds,Grey Go-away-bird,Corythaixoides concolor
+Birds,Purple-crested Turaco,Gallirex porphyreolophus
+Birds,Knysna Turaco,Tauraco corythaix
+Birds,Burchell's Coucal,Centropus burchellii
+Birds,Diederik Cuckoo,Chrysococcyx caprius
+Birds,Jacobin Cuckoo,Clamator jacobinus
+Birds,Speckled Mousebird,Colius striatus
+Birds,Red-faced Mousebird,Urocolius indicus
+Birds,White-backed Mousebird,Colius colius
+Birds,Brown-hooded Kingfisher,Halcyon albiventris
+Birds,Woodland Kingfisher,Halcyon senegalensis
+Birds,Striped Kingfisher,Halcyon chelicuti
+Birds,Pied Kingfisher,Ceryle rudis
+Birds,Giant Kingfisher,Megaceryle maxima
+Birds,Malachite Kingfisher,Corythornis cristatus
+Birds,African Pygmy Kingfisher,Ispidina picta
+Birds,Little Bee-eater,Merops pusillus
+Birds,European Bee-eater,Merops apiaster
+Birds,White-fronted Bee-eater,Merops bullockoides
+Birds,Southern Carmine Bee-eater,Merops nubicoides
+Birds,Swallow-tailed Bee-eater,Merops hirundineus
+Birds,Blue-cheeked Bee-eater,Merops persicus
+Birds,Black-collared Barbet,Lybius torquatus
+Birds,Acacia Pied Barbet,Tricholaema leucomelas
+Birds,Crested Barbet,Trachyphonus vaillantii
+Birds,Golden-tailed Woodpecker,Campethera abingoni
+Birds,Bearded Woodpecker,Chloropicus namaquus
+Birds,Cardinal Woodpecker,Dendropicos fuscescens
+Birds,Greater Honeyguide,Indicator indicator
+Birds,Speckled Pigeon,Columba guinea
+Birds,Rock Dove,Columba livia
+Birds,African Green Pigeon,Treron calvus
+Birds,Cape Turtle Dove,Streptopelia capicola
+Birds,Red-eyed Dove,Streptopelia semitorquata
+Birds,Laughing Dove,Spilopelia senegalensis
+Birds,Namaqua Dove,Oena capensis
+Birds,Emerald-spotted Wood Dove,Turtur chalcospilos
+Birds,Namaqua Sandgrouse,Pterocles namaqua
+Birds,Burchell's Sandgrouse,Pterocles burchelli
+Birds,Double-banded Sandgrouse,Pterocles bicinctus
+Birds,Brown-headed Parrot,Poicephalus cryptoxanthus
+Birds,Meyer's Parrot,Poicephalus meyeri
+Birds,Rosy-faced Lovebird,Agapornis roseicollis
+Birds,Verreaux's Eagle-Owl,Bubo lacteus
+Birds,Spotted Eagle-Owl,Bubo africanus
+Birds,Cape Eagle-Owl,Bubo capensis
+Birds,Pel's Fishing Owl,Scotopelia peli
+Birds,Western Barn Owl,Tyto alba
+Birds,Southern White-faced Owl,Ptilopsis granti
+Birds,African Scops Owl,Otus senegalensis
+Birds,Pearl-spotted Owlet,Glaucidium perlatum
+Birds,African Barred Owlet,Glaucidium capense
+Birds,Marsh Owl,Asio capensis
+Birds,African Wood Owl,Strix woodfordii
+Birds,Fiery-necked Nightjar,Caprimulgus pectoralis
+Birds,Rufous-cheeked Nightjar,Caprimulgus rufigena
+Birds,Martial Eagle,Polemaetus bellicosus
+Birds,Tawny Eagle,Aquila rapax
+Birds,Steppe Eagle,Aquila nipalensis
+Birds,Verreaux's Eagle,Aquila verreauxii
+Birds,Wahlberg's Eagle,Hieraaetus wahlbergi
+Birds,Booted Eagle,Hieraaetus pennatus
+Birds,African Hawk-Eagle,Aquila spilogaster
+Birds,Crowned Eagle,Stephanoaetus coronatus
+Birds,Bateleur,Terathopius ecaudatus
+Birds,Brown Snake Eagle,Circaetus cinereus
+Birds,Black-chested Snake Eagle,Circaetus pectoralis
+Birds,African Fish Eagle,Haliaeetus vocifer
+Birds,Long-crested Eagle,Lophaetus occipitalis
+Birds,Lesser Spotted Eagle,Clanga pomarina
+Birds,Black-winged Kite,Elanus caeruleus
+Birds,Yellow-billed Kite,Milvus aegyptius
+Birds,Black Kite,Milvus migrans
+Birds,Jackal Buzzard,Buteo rufofuscus
+Birds,Steppe Buzzard,Buteo buteo
+Birds,Lizard Buzzard,Kaupifalco monogrammicus
+Birds,African Harrier-Hawk,Polyboroides typus
+Birds,Gabar Goshawk,Micronisus gabar
+Birds,Pale Chanting Goshawk,Melierax canorus
+Birds,Dark Chanting Goshawk,Melierax metabates
+Birds,African Goshawk,Accipiter tachiro
+Birds,Shikra,Accipiter badius
+Birds,Little Sparrowhawk,Accipiter minullus
+Birds,Black Sparrowhawk,Accipiter melanoleucus
+Birds,African Marsh Harrier,Circus ranivorus
+Birds,Western Osprey,Pandion haliaetus
+Birds,White-backed Vulture,Gyps africanus
+Birds,Cape Vulture,Gyps coprotheres
+Birds,Lappet-faced Vulture,Torgos tracheliotos
+Birds,White-headed Vulture,Trigonoceps occipitalis
+Birds,Hooded Vulture,Necrosyrtes monachus
+Birds,Bearded Vulture,Gypaetus barbatus
+Birds,Lanner Falcon,Falco biarmicus
+Birds,Peregrine Falcon,Falco peregrinus
+Birds,Amur Falcon,Falco amurensis
+Birds,Rock Kestrel,Falco rupicolus
+Birds,Greater Kestrel,Falco rupicoloides
+Birds,Lesser Kestrel,Falco naumanni
+Birds,Red-necked Falcon,Falco chicquera
+Birds,Pygmy Falcon,Polihierax semitorquatus
+Birds,Helmeted Guineafowl,Numida meleagris
+Birds,Crested Guineafowl,Guttera pucherani
+Birds,Swainson's Spurfowl,Pternistis swainsonii
+Birds,Natal Spurfowl,Pternistis natalensis
+Birds,Red-billed Spurfowl,Pternistis adspersus
+Birds,Crested Francolin,Ortygornis sephaena
+Birds,Coqui Francolin,Campocolinus coqui
+Birds,Egyptian Goose,Alopochen aegyptiaca
+Birds,Spur-winged Goose,Plectropterus gambensis
+Birds,Knob-billed Duck,Sarkidiornis melanotos
+Birds,White-faced Whistling Duck,Dendrocygna viduata
+Birds,Yellow-billed Duck,Anas undulata
+Birds,Red-billed Teal,Anas erythrorhyncha
+Birds,Cape Teal,Anas capensis
+Birds,African Black Duck,Anas sparsa
+Birds,South African Shelduck,Tadorna cana
+Birds,Hottentot Teal,Spatula hottentota
+Birds,Little Grebe,Tachybaptus ruficollis
+Birds,Reed Cormorant,Microcarbo africanus
+Birds,White-breasted Cormorant,Phalacrocorax lucidus
+Birds,Cape Cormorant,Phalacrocorax capensis
+Birds,African Darter,Anhinga rufa
+Birds,Great White Pelican,Pelecanus onocrotalus
+Birds,Pink-backed Pelican,Pelecanus rufescens
+Birds,Goliath Heron,Ardea goliath
+Birds,Grey Heron,Ardea cinerea
+Birds,Black-headed Heron,Ardea melanocephala
+Birds,Purple Heron,Ardea purpurea
+Birds,Great Egret,Ardea alba
+Birds,Intermediate Egret,Ardea intermedia
+Birds,Little Egret,Egretta garzetta
+Birds,Western Cattle Egret,Bubulcus ibis
+Birds,Black Heron,Egretta ardesiaca
+Birds,Squacco Heron,Ardeola ralloides
+Birds,Striated Heron,Butorides striata
+Birds,Black-crowned Night Heron,Nycticorax nycticorax
+Birds,Hamerkop,Scopus umbretta
+Birds,Yellow-billed Stork,Mycteria ibis
+Birds,Saddle-billed Stork,Ephippiorhynchus senegalensis
+Birds,Marabou Stork,Leptoptilos crumenifer
+Birds,White Stork,Ciconia ciconia
+Birds,Black Stork,Ciconia nigra
+Birds,Woolly-necked Stork,Ciconia microscelis
+Birds,Abdim's Stork,Ciconia abdimii
+Birds,African Openbill,Anastomus lamelligerus
+Birds,African Sacred Ibis,Threskiornis aethiopicus
+Birds,Hadada Ibis,Bostrychia hagedash
+Birds,Glossy Ibis,Plegadis falcinellus
+Birds,Southern Bald Ibis,Geronticus calvus
+Birds,African Spoonbill,Platalea alba
+Birds,Greater Flamingo,Phoenicopterus roseus
+Birds,Lesser Flamingo,Phoeniconaias minor
+Birds,Grey Crowned Crane,Balearica regulorum
+Birds,Blue Crane,Grus paradisea
+Birds,Wattled Crane,Grus carunculata
+Birds,African Jacana,Actophilornis africanus
+Birds,Red-knobbed Coot,Fulica cristata
+Birds,Common Moorhen,Gallinula chloropus
+Birds,African Swamphen,Porphyrio madagascariensis
+Birds,Black Crake,Zapornia flavirostra
+Birds,Blacksmith Lapwing,Vanellus armatus
+Birds,Crowned Lapwing,Vanellus coronatus
+Birds,African Wattled Lapwing,Vanellus senegallus
+Birds,White-crowned Lapwing,Vanellus albiceps
+Birds,Three-banded Plover,Charadrius tricollaris
+Birds,Kittlitz's Plover,Charadrius pecuarius
+Birds,Water Thick-knee,Burhinus vermiculatus
+Birds,Spotted Thick-knee,Burhinus capensis
+Birds,Black-winged Stilt,Himantopus himantopus
+Birds,Pied Avocet,Recurvirostra avosetta
+Birds,Common Sandpiper,Actitis hypoleucos
+Birds,Wood Sandpiper,Tringa glareola
+Birds,Common Greenshank,Tringa nebularia
+Birds,Ruff,Calidris pugnax
+Birds,Double-banded Courser,Rhinoptilus africanus
+Birds,Temminck's Courser,Cursorius temminckii
+Birds,Grey-headed Gull,Chroicocephalus cirrocephalus
+Birds,Kelp Gull,Larus dominicanus
+Birds,Caspian Tern,Hydroprogne caspia
+Birds,Swift Tern,Thalasseus bergii
+Birds,Whiskered Tern,Chlidonias hybrida
+Birds,African Penguin,Spheniscus demersus
+Birds,Cape Gannet,Morus capensis
+Birds,Fork-tailed Drongo,Dicrurus adsimilis
+Birds,Magpie Shrike,Urolestes melanoleucus
+Birds,Southern Fiscal,Lanius collaris
+Birds,Red-backed Shrike,Lanius collurio
+Birds,Lesser Grey Shrike,Lanius minor
+Birds,White-crested Helmetshrike,Prionops plumatus
+Birds,Southern White-crowned Shrike,Eurocephalus anguitimens
+Birds,Brubru,Nilaus afer
+Birds,Black-backed Puffback,Dryoscopus cubla
+Birds,Crimson-breasted Shrike,Laniarius atrococcineus
+Birds,Southern Boubou,Laniarius ferrugineus
+Birds,Tropical Boubou,Laniarius major
+Birds,Bokmakierie,Telophorus zeylonus
+Birds,Orange-breasted Bushshrike,Chlorophoneus sulfureopectus
+Birds,Grey-headed Bushshrike,Malaconotus blanchoti
+Birds,Brown-crowned Tchagra,Tchagra australis
+Birds,Black-crowned Tchagra,Tchagra senegalus
+Birds,Chinspot Batis,Batis molitor
+Birds,Pririt Batis,Batis pririt
+Birds,African Paradise Flycatcher,Terpsiphone viridis
+Birds,Southern Black Flycatcher,Melaenornis pammelaina
+Birds,Marico Flycatcher,Melaenornis mariquensis
+Birds,Spotted Flycatcher,Muscicapa striata
+Birds,Black-headed Oriole,Oriolus larvatus
+Birds,Eurasian Golden Oriole,Oriolus oriolus
+Birds,Pied Crow,Corvus albus
+Birds,Cape Crow,Corvus capensis
+Birds,White-necked Raven,Corvus albicollis
+Birds,Cape Glossy Starling,Lamprotornis nitens
+Birds,Greater Blue-eared Starling,Lamprotornis chalybaeus
+Birds,Burchell's Starling,Lamprotornis australis
+Birds,Meves's Starling,Lamprotornis mevesii
+Birds,Violet-backed Starling,Cinnyricinclus leucogaster
+Birds,Wattled Starling,Creatophora cinerea
+Birds,Red-winged Starling,Onychognathus morio
+Birds,Pale-winged Starling,Onychognathus nabouroup
+Birds,Common Myna,Acridotheres tristis
+Birds,Red-billed Oxpecker,Buphagus erythrorynchus
+Birds,Yellow-billed Oxpecker,Buphagus africanus
+Birds,Arrow-marked Babbler,Turdoides jardineii
+Birds,Southern Pied Babbler,Turdoides bicolor
+Birds,Dark-capped Bulbul,Pycnonotus tricolor
+Birds,African Red-eyed Bulbul,Pycnonotus nigricans
+Birds,Cape Bulbul,Pycnonotus capensis
+Birds,Sombre Greenbul,Andropadus importunus
+Birds,Kurrichane Thrush,Turdus libonyana
+Birds,Olive Thrush,Turdus olivaceus
+Birds,Groundscraper Thrush,Turdus litsitsirupa
+Birds,Cape Robin-Chat,Cossypha caffra
+Birds,White-browed Robin-Chat,Cossypha heuglini
+Birds,Red-capped Robin-Chat,Cossypha natalensis
+Birds,White-browed Scrub Robin,Cercotrichas leucophrys
+Birds,Kalahari Scrub Robin,Cercotrichas paena
+Birds,Familiar Chat,Oenanthe familiaris
+Birds,Capped Wheatear,Oenanthe pileata
+Birds,Mountain Wheatear,Myrmecocichla monticola
+Birds,Ant-eating Chat,Myrmecocichla formicivora
+Birds,African Stonechat,Saxicola torquatus
+Birds,Mocking Cliff Chat,Thamnolaea cinnamomeiventris
+Birds,Rattling Cisticola,Cisticola chiniana
+Birds,Zitting Cisticola,Cisticola juncidis
+Birds,Tawny-flanked Prinia,Prinia subflava
+Birds,Black-chested Prinia,Prinia flavicans
+Birds,Yellow-breasted Apalis,Apalis flavida
+Birds,Long-billed Crombec,Sylvietta rufescens
+Birds,Green-backed Camaroptera,Camaroptera brachyura
+Birds,Cape White-eye,Zosterops virens
+Birds,Ashy Tit,Melaniparus cinerascens
+Birds,Southern Black Tit,Melaniparus niger
+Birds,Cape Penduline Tit,Anthoscopus minutus
+Birds,Barn Swallow,Hirundo rustica
+Birds,White-throated Swallow,Hirundo albigularis
+Birds,Wire-tailed Swallow,Hirundo smithii
+Birds,Lesser Striped Swallow,Cecropis abyssinica
+Birds,Greater Striped Swallow,Cecropis cucullata
+Birds,Red-breasted Swallow,Cecropis semirufa
+Birds,Rock Martin,Ptyonoprogne fuligula
+Birds,Little Swift,Apus affinis
+Birds,White-rumped Swift,Apus caffer
+Birds,African Palm Swift,Cypsiurus parvus
+Birds,Rufous-naped Lark,Mirafra africana
+Birds,Sabota Lark,Calendulauda sabota
+Birds,Fawn-coloured Lark,Calendulauda africanoides
+Birds,Spike-heeled Lark,Chersomanes albofasciata
+Birds,Chestnut-backed Sparrow-Lark,Eremopterix leucotis
+Birds,Grey-backed Sparrow-Lark,Eremopterix verticalis
+Birds,Cape Wagtail,Motacilla capensis
+Birds,African Pied Wagtail,Motacilla aguimp
+Birds,Cape Longclaw,Macronyx capensis
+Birds,Yellow-throated Longclaw,Macronyx croceus
+Birds,African Pipit,Anthus cinnamomeus
+Birds,White-bellied Sunbird,Cinnyris talatala
+Birds,Marico Sunbird,Cinnyris mariquensis
+Birds,Scarlet-chested Sunbird,Chalcomitra senegalensis
+Birds,Amethyst Sunbird,Chalcomitra amethystina
+Birds,Collared Sunbird,Hedydipna collaris
+Birds,Malachite Sunbird,Nectarinia famosa
+Birds,Southern Double-collared Sunbird,Cinnyris chalybeus
+Birds,Greater Double-collared Sunbird,Cinnyris afer
+Birds,Orange-breasted Sunbird,Anthobaphes violacea
+Birds,Dusky Sunbird,Cinnyris fuscus
+Birds,Cape Sugarbird,Promerops cafer
+Birds,House Sparrow,Passer domesticus
+Birds,Cape Sparrow,Passer melanurus
+Birds,Southern Grey-headed Sparrow,Passer diffusus
+Birds,Yellow-throated Bush Sparrow,Gymnoris superciliaris
+Birds,White-browed Sparrow-Weaver,Plocepasser mahali
+Birds,Sociable Weaver,Philetairus socius
+Birds,Red-billed Buffalo Weaver,Bubalornis niger
+Birds,Southern Masked Weaver,Ploceus velatus
+Birds,Village Weaver,Ploceus cucullatus
+Birds,Lesser Masked Weaver,Ploceus intermedius
+Birds,Cape Weaver,Ploceus capensis
+Birds,Spectacled Weaver,Ploceus ocularis
+Birds,Thick-billed Weaver,Amblyospiza albifrons
+Birds,Scaly-feathered Finch,Sporopipes squamifrons
+Birds,Red-billed Quelea,Quelea quelea
+Birds,Southern Red Bishop,Euplectes orix
+Birds,Yellow Bishop,Euplectes capensis
+Birds,White-winged Widowbird,Euplectes albonotatus
+Birds,Long-tailed Widowbird,Euplectes progne
+Birds,Fan-tailed Widowbird,Euplectes axillaris
+Birds,Pin-tailed Whydah,Vidua macroura
+Birds,Shaft-tailed Whydah,Vidua regia
+Birds,Long-tailed Paradise Whydah,Vidua paradisaea
+Birds,Village Indigobird,Vidua chalybeata
+Birds,Blue Waxbill,Uraeginthus angolensis
+Birds,Violet-eared Waxbill,Granatina granatina
+Birds,Common Waxbill,Estrilda astrild
+Birds,Green-winged Pytilia,Pytilia melba
+Birds,Red-billed Firefinch,Lagonosticta senegala
+Birds,Jameson's Firefinch,Lagonosticta rhodopareia
+Birds,Bronze Mannikin,Spermestes cucullata
+Birds,Cut-throat Finch,Amadina fasciata
+Birds,Red-headed Finch,Amadina erythrocephala
+Birds,Yellow-fronted Canary,Crithagra mozambica
+Birds,Black-throated Canary,Crithagra atrogularis
+Birds,Yellow Canary,Crithagra flaviventris
+Birds,Brimstone Canary,Crithagra sulphurata
+Birds,Cape Canary,Serinus canicollis
+Birds,Golden-breasted Bunting,Emberiza flaviventris
+Birds,Cinnamon-breasted Bunting,Emberiza tahapisi
+Birds,Lark-like Bunting,Emberiza impetuani
+Birds,Cape Bunting,Emberiza capensis
+Reptiles,Nile Crocodile,Crocodylus niloticus
+Reptiles,Water Monitor,Varanus niloticus
+Reptiles,Rock Monitor,Varanus albigularis
+Reptiles,Leopard Tortoise,Stigmochelys pardalis
+Reptiles,Marsh Terrapin,Pelomedusa subrufa
+Reptiles,Serrated Hinged Terrapin,Pelusios sinuatus
+Reptiles,Flap-necked Chameleon,Chamaeleo dilepis
+Reptiles,Tree Agama,Acanthocercus atricollis
+Reptiles,Southern Rock Agama,Agama atra
+Reptiles,Rainbow Skink,Trachylepis margaritifera
+Reptiles,Striped Skink,Trachylepis striata
+Reptiles,African Rock Python,Python natalensis
+Reptiles,Black Mamba,Dendroaspis polylepis
+Reptiles,Puff Adder,Bitis arietans
+Reptiles,Boomslang,Dispholidus typus
+Reptiles,Mozambique Spitting Cobra,Naja mossambica
+Reptiles,Cape Cobra,Naja nivea
+Reptiles,Snouted Cobra,Naja annulifera
+Frogs,Foam Nest Frog,Chiromantis xerampelina
+Frogs,Guttural Toad,Sclerophrys gutturalis
+Insects and Spiders,Butterfly,Lepidoptera
+Insects and Spiders,Dung Beetle,Scarabaeinae
+Insects and Spiders,Dragonfly,Odonata
+Insects and Spiders,Spider,Araneae

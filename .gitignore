@@ -1,0 +1,5 @@
+venv/
+cache/
+exiftool/
+__pycache__/
+.DS_Store
