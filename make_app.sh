@@ -1,0 +1,34 @@
+#!/bin/bash
+# Puts the "Wildlife Sorter" app on the Desktop.
+# Run it inside the installed Wildlife Sorter folder (the one with "venv" in it).
+# With UPDATE=1 it first downloads the newest program files from GitHub.
+cd "${WS_DIR:-$(pwd)}" || exit 1
+if [ ! -x venv/bin/python ]; then
+  echo "This is not the installed Wildlife Sorter folder (no venv found here)."
+  exit 1
+fi
+DIR="$(pwd)"
+
+if [ "$UPDATE" = "1" ]; then
+  echo "Downloading the newest version..."
+  BASE="https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/main"
+  for f in wildlife_sorter.py species.csv WildlifeSorter.applescript make_app.sh "1 - Install (run once).command" "2 - Sort My Photos.command" "READ ME.txt"; do
+    url="$BASE/$(printf '%s' "$f" | sed 's/ /%20/g; s/(/%28/g; s/)/%29/g')"
+    curl -fsSL "$url" -o "$f.new" && mv "$f.new" "$f" || { rm -f "$f.new"; echo "  could not update $f"; }
+  done
+  chmod +x ./*.command make_app.sh 2>/dev/null
+fi
+
+ESCAPED_DIR=$(printf '%s' "$DIR" | sed 's/\\/\\\\/g; s/"/\\"/g; s/[&|]/\\&/g')
+sed "s|__PROGRAM_FOLDER__|$ESCAPED_DIR|" WildlifeSorter.applescript > "$TMPDIR/WildlifeSorter.applescript"
+APP="$HOME/Desktop/Wildlife Sorter.app"
+rm -rf "$APP"
+if osacompile -o "$APP" "$TMPDIR/WildlifeSorter.applescript"; then
+  echo
+  echo "=== Done! The 'Wildlife Sorter' app is now on your Desktop. ==="
+  echo "Drag a folder of photos onto it, or double-click it to choose a folder."
+  echo "(Keep this folder where it is: $DIR)"
+  open -R "$APP"
+else
+  echo "Could not make the app - please send Claude a screenshot of this window."
+fi

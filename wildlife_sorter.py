@@ -307,7 +307,19 @@ def main():
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--limit", type=int, default=0, help="Only do this many photos (for a test).")
     ap.add_argument("--download-only", action="store_true", help="Just download the AI model.")
+    ap.add_argument("--status-file", help="Write progress here (used by the Wildlife Sorter app).")
     args = ap.parse_args()
+
+    def report(text):
+        if not args.status_file:
+            return
+        try:
+            tmp = args.status_file + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            os.replace(tmp, args.status_file)
+        except Exception:
+            pass
 
     labels = load_labels(args.species)
 
@@ -330,13 +342,17 @@ def main():
     log_path = out / LOG_NAME
     done = read_log(log_path)
     print("Looking for photos...")
+    report("FINDING")
     todo = [p for p in find_photos(sources, out) if str(p) not in done]
     if args.limit:
         todo = todo[:args.limit]
     print(f"{len(done)} photos already done earlier, {len(todo)} to do now.")
     if not todo:
         print("Nothing to do.")
+        report("DONE\nNo new photos to sort - this folder was already done." if done
+               else "DONE\nNo photos (JPG, HEIC, TIFF or RAW) were found in this folder.")
         return
+    report(f"LOADING 0 {len(todo)}")
 
     exif_cmd = find_exiftool()
     exif = ExifTool(exif_cmd) if exif_cmd else None
@@ -428,8 +444,10 @@ def main():
             log_f.flush()
             rate = n / max(time.time() - start, 1e-6)
             left = (len(todo) - n) / rate if rate else 0
+            eta = f"{int(left // 3600)}h {int(left % 3600 // 60)}m"
             print(f"\r{n}/{len(todo)} photos  |  {rate:.1f} per second  |  "
-                  f"about {int(left // 3600)}h {int(left % 3600 // 60)}m left   ", end="", flush=True)
+                  f"about {eta} left   ", end="", flush=True)
+            report(f"RUN {n} {len(todo)} {eta}")
     except KeyboardInterrupt:
         print("\nStopped. Run again to carry on where you left off.")
     finally:
@@ -439,8 +457,13 @@ def main():
         pool.shutdown(wait=False, cancel_futures=True)
 
     print("\n\nDone. Summary:")
-    for k, v in sorted(counts.items(), key=lambda kv: -kv[1]):
+    summary = sorted(counts.items(), key=lambda kv: -kv[1])
+    for k, v in summary:
         print(f"  {v:6d}  {k}")
+    lines = [f"{v}  {k.replace('[check]', 'Check me (not sure)').replace('[no animal]', 'No animal')}"
+             for k, v in summary]
+    extra = f"\n... and {len(lines) - 12} more species" if len(lines) > 12 else ""
+    report(f"DONE\nSorted {n} photos.\n\n" + "\n".join(lines[:12]) + extra)
     print(f"\nSorted photos are in: {out}")
     print(f"Full list (with second and third guesses): {log_path}")
 

@@ -1,32 +1,30 @@
 # Wildlife Sorter
 
+Sorts your wildlife photos into species folders (Mammals/Leopard, Birds/Bateleur, ...)
+and adds species keywords (LEOPARD, BIRD, ...). Runs entirely on your Mac - nothing is uploaded.
 
-Sorts your wildlife photos into species folders and adds species keywords
-(LEOPARD, BIRD, ...). Runs entirely on your Mac - nothing is uploaded.
+## How to use
+**Drag a folder of photos onto the "Wildlife Sorter" app on your Desktop**, click **Sort**, done.
+(Or double-click the app and choose a folder.)
 
-## First time
-0. Download: click the green **Code** button > **Download ZIP**, then unzip it.
-   If macOS blocks the files: System Settings > Privacy & Security > Open Anyway.
-1. Double-click "1 - Install (run once).command".
-   If the Mac says it can't be opened: right-click it > Open > Open.
-   It downloads about 3 GB in total, so use a good internet connection.
+Sorted copies go into a new folder next to it, called "<your folder> - Sorted":
 
-## Every time
-2. Double-click "2 - Sort My Photos.command" and answer the questions:
-   - the folder with photos (all subfolders are included)
-   - where the species folders should go (an empty folder on the external drive)
-   - "Test 200 photos" first, then "Sort all"
+    Mammals/Leopard/...      Birds/Lilac-breasted Roller/...
+    _Check me/<best guess>/  the AI was not sure - have a quick look at these
+    _No animal/              landscapes, cars, people
+    _sorting_log.csv         every photo with the AI's top 3 guesses
 
-## What you get
-   Mammals/Leopard/...      Birds/Lilac-breasted Roller/...
-   _Check me/<best guess>/  the AI was not sure - have a quick look at these
-   _No animal/              landscapes, cars, people
-   _sorting_log.csv         every photo with the AI's top 3 guesses (opens in Excel/Numbers)
-
-## Good to know
-- Your originals are never moved or changed (unless you say Yes to keywords on originals).
-- Copies take extra disk space, as much as the photos themselves.
-- You can close the window any time. Run it again with the same folders and it carries on.
-- Wrong animal? Just drag the photo to the right folder.
+- Your originals are never changed. The copies need as much free space as the photos.
+- Press Stop any time; drop the same folder again later and it carries on.
 - Missing an animal? Add a line to species.csv (group,common name,scientific name).
-- Lightroom: after tagging originals, select the photos > Metadata > Read Metadata from Files.
+
+## First-time install
+1. Download: green **Code** button > **Download ZIP**, unzip, move the folder to your Desktop.
+2. Double-click **"1 - Install (run once).command"** (if blocked: System Settings > Privacy & Security > Open Anyway).
+   It downloads about 3 GB and then puts the **Wildlife Sorter** app on your Desktop.
+3. Keep the program folder where it is - the app uses it.
+
+## Update an existing install (puts the app on the Desktop)
+Paste in Terminal:
+
+    D="$(dirname "$(find ~/Desktop ~/Downloads ~/Documents -maxdepth 3 -type d -name venv 2>/dev/null | grep -i wildlife | head -1)")"; curl -fsSL https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/main/make_app.sh | WS_DIR="$D" UPDATE=1 bash

@@ -33,6 +33,7 @@ fi
 echo "Downloading the BioCLIP 2 species model (about 1.7 GB, only this once)..."
 venv/bin/python wildlife_sorter.py --download-only || { echo "Model download failed - check internet and run again."; read -r -p "Press Enter to close"; exit 1; }
 
+bash make_app.sh
 echo
-echo "=== All done! Now double-click '2 - Sort My Photos.command' ==="
+echo "=== All done! Drag a folder of photos onto 'Wildlife Sorter' on your Desktop. ==="
 read -r -p "Press Enter to close"
