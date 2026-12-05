@@ -385,7 +385,10 @@ class SceneGate:
                    "a portrait photo of a woman", "a photo of children", "a group photo of friends",
                    "a selfie", "a photo of people at a braai", "a photo of a family on holiday"],
         "Landscapes": ["a landscape photo with no animals", "a photo of a sunset", "a photo of clouds in the sky",
-                       "a photo of trees", "a photo of mountains", "a photo of an empty river"],
+                       "a photo of trees", "a photo of mountains", "a photo of an empty river",
+                       "a photo of the African bush with no animals", "a photo of dry grassland",
+                       "a photo of red sand dunes", "a photo of a dry riverbed", "a photo of a waterhole with no animals",
+                       "a photo of a single tree in the veld", "a photo of a rainbow", "a photo of lightning and storm clouds"],
         "Vehicles and camp": ["a photo of a car", "a photo of a safari vehicle", "a photo of a tent",
                               "a photo of a building", "a photo of an empty dirt road", "a photo of a camp site"],
         "Pets": ["a photo of a pet dog", "a photo of a pet cat", "a photo of a horse"],
@@ -434,10 +437,12 @@ def scene_decision(scene, species_conf):
     cat = max(scene, key=scene.get)
     if cat == "animal":
         return None
-    if cat == "People" and scene["People"] >= 0.45:
+    if scene["People"] >= 0.4:
         return "People"
-    if scene[cat] >= 0.6 and species_conf < 0.6:   # a big landscape with a clear animal stays an animal
+    if scene["animal"] < 0.3:              # clearly not a wildlife photo
         return cat
+    if scene[cat] > scene["animal"] and species_conf < 0.8:
+        return cat                          # more landscape than animal, and the animal is unclear
     return None
 
 
@@ -677,6 +682,9 @@ def main():
     except Exception as e:
         print(f"WARNING: people/landscape check not available ({e}) - continuing without it.")
         gate = None
+        gate_problem = f"{type(e).__name__}: {e}"[:200]
+    else:
+        gate_problem = ""
 
     new_log = not log_path.exists()
     log_f = open(log_path, "a", newline="", encoding="utf-8")
@@ -790,7 +798,9 @@ def main():
     lines = [f"{v}  {k.replace('[check]', 'Check me (not sure)').replace('[no animal: ', 'No animal: ').replace(']', '')}"
              for k, v in summary]
     extra = f"\n... and {len(lines) - 12} more species" if len(lines) > 12 else ""
-    report(f"DONE\nSorted {n} photos  (region: {REGIONS[region]}).\n\n" + "\n".join(lines[:12]) + extra)
+    warn = (f"\n\nNOTE for Claude: the people/landscape check did not work: {gate_problem}"
+            if gate_problem else "")
+    report(f"DONE\nSorted {n} photos  (region: {REGIONS[region]}).\n\n" + "\n".join(lines[:12]) + extra + warn)
     print(f"\nSorted photos are in: {out}")
     print(f"Full list (with second and third guesses): {log_path}")
 
