@@ -16,6 +16,9 @@ Sorted copies go into a new folder next to it, called "<your folder> - Sorted":
 
 - Your originals are never changed. The copies need as much free space as the photos.
 - Press Stop any time; drop the same folder again later and it carries on.
+- **Merge years into one library:** drag one or more "<year> - Sorted" folders onto the app.
+  The photos are moved into **Wildlife Library/<group>/<species>** (e.g. Birds/Bateleur holds every
+  Bateleur from every year). Same file name from another year gets the year added, e.g. IMG_0001 (2007).
 - Missing an animal? Add a line to species.csv (group,common name,scientific name,regions - e.g. "Kruger Kgalagadi").
 
 ## First-time install
