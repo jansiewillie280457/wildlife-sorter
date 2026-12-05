@@ -680,6 +680,17 @@ def main(argv=None):
     print("Looking for photos...")
     report("FINDING")
     todo = [p for p in find_photos(sources, out) if str(p) not in done]
+    # RAW + JPG pairs (same name): look at the JPG only and keep the RAW with it
+    companions = {}
+    jpg_of = {(p.parent, p.stem.lower()): p for p in todo if p.suffix.lower() in (".jpg", ".jpeg")}
+    keep = []
+    for p in todo:
+        j = jpg_of.get((p.parent, p.stem.lower())) if p.suffix.lower() in RAW_EXTS else None
+        if j is not None:
+            companions.setdefault(j, []).append(p)
+        else:
+            keep.append(p)
+    todo = keep
     if args.limit:
         todo = todo[:args.limit]
     print(f"{len(done)} photos already done earlier, {len(todo)} to do now.")
@@ -769,37 +780,44 @@ def main(argv=None):
                         status, folder = "check", out / "_Check me" / safe_name(lab.common)
                 best_p = top[0][1]
 
-                dest = ""
-                if not args.no_copy:
-                    folder.mkdir(parents=True, exist_ok=True)
-                    d = unique_destination(folder, src)
-                    if args.move:
-                        shutil.move(str(src), d)
-                    else:
-                        shutil.copy2(src, d)
-                    sidecar = src.with_suffix(".xmp")       # bring Lightroom edits along
-                    if sidecar.exists() and src.suffix.lower() in RAW_EXTS:
-                        (shutil.move if args.move else shutil.copy2)(str(sidecar), d.with_suffix(".xmp"))
-                    dest = str(d)
+                first_dest = None
+                for f in [src] + companions.get(src, []):
+                    dest = ""
+                    if not args.no_copy:
+                        folder.mkdir(parents=True, exist_ok=True)
+                        if first_dest is not None and not first_dest.with_suffix(f.suffix).exists():
+                            d = first_dest.with_suffix(f.suffix)     # RAW keeps the same name as its JPG
+                        else:
+                            d = unique_destination(folder, f)
+                        if args.move:
+                            shutil.move(str(f), d)
+                        else:
+                            shutil.copy2(f, d)
+                        sidecar = f.with_suffix(".xmp")       # bring Lightroom edits along
+                        if sidecar.exists() and f.suffix.lower() in RAW_EXTS:
+                            (shutil.move if args.move else shutil.copy2)(str(sidecar), d.with_suffix(".xmp"))
+                        dest = str(d)
+                        if first_dest is None:
+                            first_dest = d
 
-                if exif:
-                    kws = lab.keywords()
-                    if status == "check":
-                        kws = kws + ["CHECK ID"]
-                    try:
-                        if dest:
-                            exif.add_keywords(Path(dest), kws)
-                        if args.tag_originals and not args.move:
-                            exif.add_keywords(src, kws)
-                    except Exception as e:
-                        print(f"  keywords failed for {src.name}: {e}")
+                    if exif:
+                        kws = lab.keywords()
+                        if status == "check":
+                            kws = kws + ["CHECK ID"]
+                        try:
+                            if dest:
+                                exif.add_keywords(Path(dest), kws)
+                            if args.tag_originals and not args.move:
+                                exif.add_keywords(f, kws)
+                        except Exception as e:
+                            print(f"  keywords failed for {f.name}: {e}")
 
-                row = {"source": str(src), "copy": dest, "group": lab.group,
-                       "species": lab.common, "scientific_name": lab.scientific,
-                       "confidence": f"{best_p:.2f}", "status": status}
-                for k, (i, pr) in zip(["second", "third"], top[1:]):
-                    row[f"{k}_guess"], row[f"{k}_confidence"] = labels[i].common, f"{pr:.2f}"
-                log.writerow(row)
+                    row = {"source": str(f), "copy": dest, "group": lab.group,
+                           "species": lab.common, "scientific_name": lab.scientific,
+                           "confidence": f"{best_p:.2f}", "status": status}
+                    for k, (i, pr) in zip(["second", "third"], top[1:]):
+                        row[f"{k}_guess"], row[f"{k}_confidence"] = labels[i].common, f"{pr:.2f}"
+                    log.writerow(row)
                 if status == "sorted":
                     key = lab.common
                 elif status == "no animal":
