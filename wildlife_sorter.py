@@ -197,6 +197,10 @@ def lineage(scientific):
 
 
 HERE = Path(__file__).resolve().parent
+# The app starts us "offline" to skip a needless check; allow downloads so new models
+# can be fetched once (cached files are still used when there is no internet).
+os.environ.pop("HF_HUB_OFFLINE", None)
+os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 
 PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif"}
 RAW_EXTS = {".cr2", ".cr3", ".nef", ".arw", ".orf", ".raf", ".rw2", ".dng", ".pef", ".srw"}
@@ -358,6 +362,75 @@ class Classifier:
             vals, idx = p.topk(3)
             out.append([(int(i), float(v)) for i, v in zip(idx, vals)])
         return out
+
+
+# ----------------------------------------------------------------------------- scene check
+class SceneGate:
+    """A general-purpose AI (CLIP) that knows people, cars, landscapes... The wildlife AI only
+    knows animals, so without this check a photo of people gets the 'nearest' animal."""
+    MODEL = "hf-hub:laion/CLIP-ViT-B-32-laion2B-s34B-b79K"
+    CATEGORIES = {
+        "animal": ["a photo of a wild animal", "a photo of a bird", "a photo of an antelope in the bush",
+                   "a photo of a big cat", "a photo of a reptile", "a photo of an insect",
+                   "a wildlife photo taken on safari"],
+        "People": ["a photo of a person", "a photo of people", "a portrait photo of a man",
+                   "a portrait photo of a woman", "a photo of children", "a group photo of friends",
+                   "a selfie", "a photo of people at a braai", "a photo of a family on holiday"],
+        "Landscapes": ["a landscape photo with no animals", "a photo of a sunset", "a photo of clouds in the sky",
+                       "a photo of trees", "a photo of mountains", "a photo of an empty river"],
+        "Vehicles and camp": ["a photo of a car", "a photo of a safari vehicle", "a photo of a tent",
+                              "a photo of a building", "a photo of an empty dirt road", "a photo of a camp site"],
+        "Pets": ["a photo of a pet dog", "a photo of a pet cat", "a photo of a horse"],
+        "Other": ["a photo of food", "a photo of a document", "a screenshot", "a photo of flowers in a garden",
+                  "a photo inside a house"],
+    }
+
+    def __init__(self, device):
+        import torch
+        import open_clip
+        self.torch, self.device = torch, device
+        self.model, _, self.preprocess = open_clip.create_model_and_transforms(self.MODEL)
+        self.model = self.model.to(device).eval()
+        tok = open_clip.get_tokenizer(self.MODEL)
+        self.cat_of_prompt, prompts = [], []
+        for cat, ps in self.CATEGORIES.items():
+            for p in ps:
+                prompts.append(p)
+                self.cat_of_prompt.append(cat)
+        with torch.no_grad():
+            t = self.model.encode_text(tok(prompts).to(device))
+            self.text = t / t.norm(dim=-1, keepdim=True)
+        self.cats = list(self.CATEGORIES)
+
+    def check(self, images):
+        """-> list of dicts {category: probability}"""
+        torch = self.torch
+        batch = torch.stack([self.preprocess(im) for im in images]).to(self.device)
+        with torch.no_grad():
+            f = self.model.encode_image(batch)
+            f = f / f.norm(dim=-1, keepdim=True)
+            probs = (100.0 * f @ self.text.T).softmax(dim=-1).cpu()
+        out = []
+        for p in probs:
+            d = dict.fromkeys(self.cats, 0.0)
+            for i, v in enumerate(p.tolist()):
+                d[self.cat_of_prompt[i]] += v
+            out.append(d)
+        return out
+
+
+def scene_decision(scene, species_conf):
+    """Return a '_No animal' sub-folder name, or None to sort it as an animal."""
+    if not scene:
+        return None
+    cat = max(scene, key=scene.get)
+    if cat == "animal":
+        return None
+    if cat == "People" and scene["People"] >= 0.45:
+        return "People"
+    if scene[cat] >= 0.6 and species_conf < 0.6:   # a big landscape with a clear animal stays an animal
+        return cat
+    return None
 
 
 # ----------------------------------------------------------------------------- images
@@ -583,6 +656,12 @@ def main():
         print("WARNING: exiftool not found - photos will be sorted but keywords not added.")
 
     clf = Classifier(args.model, labels, HERE / "cache")
+    try:
+        print("Loading the people/landscape check (first time downloads ~600 MB)...")
+        gate = SceneGate(clf.device)
+    except Exception as e:
+        print(f"WARNING: people/landscape check not available ({e}) - continuing without it.")
+        gate = None
 
     new_log = not log_path.exists()
     log_f = open(log_path, "a", newline="", encoding="utf-8")
@@ -619,10 +698,15 @@ def main():
                     print(f"  could not read {p.name}: {err}")
                     log.writerow({"source": str(p), "status": "unreadable"})
             results = clf.classify([im for _, im in good]) if good else []
-            for (src, _), top in zip(good, results):
+            scenes = gate.check([im for _, im in good]) if (gate and good) else [None] * len(good)
+            for (src, _), top, scene in zip(good, results, scenes):
                 best_i, best_p = top[0]
                 lab = labels[best_i]
-                if not lab.is_animal:
+                scene_cat = scene_decision(scene, best_p)
+                if scene_cat:
+                    lab = Label("_No animal", scene_cat, "")
+                    status, folder = "no animal", out / "_No animal" / scene_cat
+                elif not lab.is_animal:
                     status, folder = "no animal", out / "_No animal"
                 elif best_p >= args.threshold:
                     status, folder = "sorted", out / safe_name(lab.group) / safe_name(lab.common)
@@ -660,7 +744,12 @@ def main():
                 for k, (i, pr) in zip(["second", "third"], top[1:]):
                     row[f"{k}_guess"], row[f"{k}_confidence"] = labels[i].common, f"{pr:.2f}"
                 log.writerow(row)
-                key = lab.common if status == "sorted" else f"[{status}]"
+                if status == "sorted":
+                    key = lab.common
+                elif status == "no animal":
+                    key = f"[no animal: {lab.common}]"
+                else:
+                    key = f"[{status}]"
                 counts[key] = counts.get(key, 0) + 1
 
             n += len(items)
@@ -683,7 +772,7 @@ def main():
     summary = sorted(counts.items(), key=lambda kv: -kv[1])
     for k, v in summary:
         print(f"  {v:6d}  {k}")
-    lines = [f"{v}  {k.replace('[check]', 'Check me (not sure)').replace('[no animal]', 'No animal')}"
+    lines = [f"{v}  {k.replace('[check]', 'Check me (not sure)').replace('[no animal: ', 'No animal: ').replace(']', '')}"
              for k, v in summary]
     extra = f"\n... and {len(lines) - 12} more species" if len(lines) > 12 else ""
     report(f"DONE\nSorted {n} photos  (region: {REGIONS[region]}).\n\n" + "\n".join(lines[:12]) + extra)
