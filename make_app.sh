@@ -22,13 +22,15 @@ fi
 ESCAPED_DIR=$(printf '%s' "$DIR" | sed 's/\\/\\\\/g; s/"/\\"/g; s/[&|]/\\&/g')
 sed "s|__PROGRAM_FOLDER__|$ESCAPED_DIR|" WildlifeSorter.applescript > "$TMPDIR/WildlifeSorter.applescript"
 APP="$HOME/Desktop/Wildlife Sorter.app"
-rm -rf "$APP"
-if osacompile -o "$APP" "$TMPDIR/WildlifeSorter.applescript"; then
+NEWAPP="$TMPDIR/Wildlife Sorter.app"
+rm -rf "$NEWAPP"
+if osacompile -o "$NEWAPP" "$TMPDIR/WildlifeSorter.applescript"; then
+  rm -rf "$APP" && mv "$NEWAPP" "$APP"
   echo
   echo "=== Done! The 'Wildlife Sorter' app is now on your Desktop. ==="
   echo "Drag a folder of photos onto it, or double-click it to choose a folder."
   echo "(Keep this folder where it is: $DIR)"
   open -R "$APP"
 else
-  echo "Could not make the app - please send Claude a screenshot of this window."
+  echo "Could not make the new app (your old app is still on the Desktop) - please send Claude a screenshot of this window."
 fi
