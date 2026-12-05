@@ -590,12 +590,12 @@ def ask_region(folder_names):
 
 
 # ----------------------------------------------------------------------------- sorting
-def unique_destination(folder, src):
+def unique_destination(folder, src, tag=None):
     """Never overwrite: cameras reuse file names (IMG_0001 comes round again)."""
     dest = folder / src.name
     if not dest.exists():
         return dest
-    parent_tag = safe_name(src.parent.name)
+    parent_tag = safe_name(tag or src.parent.name)
     dest = folder / f"{src.stem} ({parent_tag}){src.suffix}"
     n = 2
     while dest.exists():
@@ -632,6 +632,7 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=0, help="Only do this many photos (for a test).")
     ap.add_argument("--download-only", action="store_true", help="Just download the AI model.")
     ap.add_argument("--status-file", help="Write progress here (used by the Wildlife Sorter app).")
+    ap.add_argument("--name-tag", help="Added to a file name that already exists (e.g. the year).")
     ap.add_argument("--region", choices=list(REGIONS),
                     help="Only consider animals of this area. If left out you are asked (on a Mac).")
     args = ap.parse_args(argv)
@@ -788,7 +789,7 @@ def main(argv=None):
                         if first_dest is not None and not first_dest.with_suffix(f.suffix).exists():
                             d = first_dest.with_suffix(f.suffix)     # RAW keeps the same name as its JPG
                         else:
-                            d = unique_destination(folder, f)
+                            d = unique_destination(folder, f, args.name_tag)
                         if args.move:
                             shutil.move(str(f), d)
                         else:
@@ -909,30 +910,109 @@ def _read_status(status_file):
         return ""
 
 
+def _load_settings():
+    try:
+        return json.loads((HERE / "settings.json").read_text())
+    except Exception:
+        return {}
+
+
+def _save_settings(settings):
+    try:
+        (HERE / "settings.json").write_text(json.dumps(settings, indent=2))
+    except Exception:
+        pass
+
+
+def get_library(near_folder):
+    """The one Wildlife Library. First time: created next to the dropped folder."""
+    settings = _load_settings()
+    here_lib = Path(near_folder).parent / "Wildlife Library"
+    lib = Path(settings["library"]) if settings.get("library") else None
+    if lib is not None and lib.exists():
+        return lib
+    if lib is not None and not lib.exists():
+        ans = ask(f"Your Wildlife Library was here:\n{lib}\n\nbut it cannot be found (is the drive "
+                  f"connected?).\n\nStart a new library here instead?\n{here_lib}",
+                  ["Cancel", "New library here"], "New library here", "Cancel")
+    else:
+        ans = ask("All sorted photos go into one Wildlife Library - every animal in one folder, "
+                  f"from all years together.\n\nThe library will be made here:\n{here_lib}",
+                  ["Cancel", "OK"], "OK", "Cancel")
+    if not ans:
+        return None
+    here_lib.mkdir(parents=True, exist_ok=True)
+    settings["library"] = str(here_lib.resolve())
+    _save_settings(settings)
+    return here_lib
+
+
+def _forget_folder(lib, folder):
+    """'Sort again': remove the earlier copies of this folder's photos from the library
+    (only the copies - the original photos are never touched)."""
+    log = lib / LOG_NAME
+    if not log.exists():
+        return 0
+    prefix = str(folder) + os.sep
+    with open(log, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    keep, removed = [], 0
+    for r in rows:
+        if (r.get("source") or "").startswith(prefix):
+            c = r.get("copy") or ""
+            for x in (c, str(Path(c).with_suffix(".xmp")) if c else ""):
+                if x and Path(x).is_file() and Path(x).resolve().is_relative_to(lib.resolve()):
+                    try:
+                        os.remove(x)
+                    except OSError:
+                        pass
+            removed += 1
+        else:
+            keep.append(r)
+    with open(log, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+        w.writeheader()
+        for r in keep:
+            w.writerow({k: r.get(k, "") for k in LOG_FIELDS})
+    for root, dirs, files in os.walk(lib, topdown=False):      # drop folders that became empty
+        if root != str(lib) and not [x for x in os.listdir(root) if x != ".DS_Store"]:
+            try:
+                for x in os.listdir(root):
+                    os.remove(os.path.join(root, x))
+                os.rmdir(root)
+            except OSError:
+                pass
+    return removed
+
+
 def app_sort(folder, status_file):
     folder = Path(folder)
     name = folder.name
-    dst = folder.parent / f"{name} - Sorted"
-    choice = ask(f'Sort the photos in  "{name}"?\n\nSorted copies go into a new folder next to it:\n'
-                 f'"{name} - Sorted"\n\nYour original photos are not changed. You can press Stop at any '
-                 f'time and drop the folder again later to carry on.',
+    lib = get_library(folder)
+    if lib is None:
+        return f"{name}: skipped.", None
+    choice = ask(f'Sort the photos in  "{name}"  into your Wildlife Library?\n\nLibrary: {lib}\n\n'
+                 "Copies go straight into the right animal folders. Your original photos are not "
+                 "changed. You can press Stop at any time and drop the folder again later to carry on.",
                  ["Cancel", "Test 200 photos", "Sort"], "Sort", "Cancel")
     if not choice:
         return f"{name}: skipped.", None
-    if (dst / LOG_NAME).exists():
-        again = ask("This folder was sorted before.\n\nCarry on: only sort photos that were not done yet.\n"
-                    "Start again: sort everything again with the newest version (the old sorted folder is "
-                    'kept, renamed to "(old)").', ["Cancel", "Start again", "Carry on"], "Carry on", "Cancel")
+    # sorted before?
+    prefix = str(folder) + os.sep
+    done_before = 0
+    if (lib / LOG_NAME).exists():
+        with open(lib / LOG_NAME, newline="", encoding="utf-8") as f:
+            done_before = sum(1 for r in csv.DictReader(f) if (r.get("source") or "").startswith(prefix))
+    if done_before:
+        again = ask(f'{done_before} photos from "{name}" are already in the library.\n\n'
+                    "Carry on: only sort the photos that are not in the library yet.\n"
+                    "Sort again: take this folder's photos out of the library and sort them again "
+                    "with the newest version.", ["Cancel", "Sort again", "Carry on"], "Carry on", "Cancel")
         if not again:
             return f"{name}: skipped.", None
-        if again == "Start again":
-            old = dst.parent / f"{dst.name} (old)"
-            i = 2
-            while old.exists():
-                old = dst.parent / f"{dst.name} (old {i})"
-                i += 1
-            dst.rename(old)
-    argv = [str(folder), str(dst), "--status-file", status_file]
+        if again == "Sort again":
+            _forget_folder(lib, folder)
+    argv = [str(folder), str(lib), "--status-file", status_file, "--name-tag", name]
     if choice == "Test 200 photos":
         argv += ["--limit", "200"]
     try:
@@ -941,7 +1021,7 @@ def app_sort(folder, status_file):
         return f"{name}: {e}", None
     text = _read_status(status_file)
     text = text.split("\n", 1)[1].strip() if text.startswith("DONE") else "finished."
-    return f"{name}:\n{text}", dst
+    return f"{name}  ->  Wildlife Library:\n{text}", lib
 
 
 def _merge_target(dest_dir, src_file, tag):
@@ -958,32 +1038,17 @@ def _merge_target(dest_dir, src_file, tag):
 
 
 def app_merge(folders, status_file):
-    settings_file = HERE / "settings.json"
-    try:
-        settings = json.loads(settings_file.read_text())
-    except Exception:
-        settings = {}
-    here_lib = Path(folders[0]).parent / "Wildlife Library"
-    lib = Path(settings["library"]) if settings.get("library") else None
-    if lib is None or not lib.parent.exists():
-        lib = here_lib
+    """Older '<year> - Sorted' folders: move their photos into the Wildlife Library."""
+    lib = get_library(folders[0])
+    if lib is None:
+        return "Merge cancelled.", None
     names = ", ".join(Path(f).name for f in folders)
-    text = (f"Merge  {names}  into your Wildlife Library?\n\nLibrary: {lib}\n\n"
-            "Photos of the same animal from all years end up together in one folder "
-            "(e.g. Birds/Bateleur). The photos are MOVED out of the sorted folder(s), so they are "
-            "not stored twice. Your original photos are not touched.")
-    buttons = ["Cancel", "Merge"] if lib == here_lib else ["Cancel", "New library here", "Merge"]
-    ans = ask(text, buttons, "Merge", "Cancel")
+    ans = ask(f"Merge  {names}  into your Wildlife Library?\n\nLibrary: {lib}\n\n"
+              "The photos are MOVED out of the sorted folder(s) into the right animal folders, so they "
+              "are not stored twice. Your original photos are not touched.",
+              ["Cancel", "Merge"], "Merge", "Cancel")
     if not ans:
         return "Merge cancelled.", None
-    if ans == "New library here":
-        lib = here_lib
-    lib.mkdir(parents=True, exist_ok=True)
-    settings["library"] = str(lib.resolve())
-    try:
-        settings_file.write_text(json.dumps(settings, indent=2))
-    except Exception:
-        pass
 
     # what to move
     jobs = []
@@ -1013,10 +1078,10 @@ def app_merge(folders, status_file):
             _set_status(status_file, f"RUN {k} {total} merging")
     # keep the logs, with the new places of the photos
     new_place = dict(log_rows)
-    lib_log = lib / "_library_log.csv"
+    lib_log = lib / LOG_NAME          # the same list the sorter uses, so "Carry on" knows them
     new_file = not lib_log.exists()
     with open(lib_log, "a", newline="", encoding="utf-8") as out_f:
-        w = csv.DictWriter(out_f, fieldnames=["year_folder"] + LOG_FIELDS)
+        w = csv.DictWriter(out_f, fieldnames=LOG_FIELDS)
         if new_file:
             w.writeheader()
         for f in folders:
@@ -1026,8 +1091,7 @@ def app_merge(folders, status_file):
                 with open(log, newline="", encoding="utf-8") as in_f:
                     for row in csv.DictReader(in_f):
                         row["copy"] = new_place.get(row.get("copy") or "", row.get("copy") or "")
-                        row["year_folder"] = f.name
-                        w.writerow({k: row.get(k, "") for k in ["year_folder"] + LOG_FIELDS})
+                        w.writerow({k: row.get(k, "") for k in LOG_FIELDS})
     # tidy up: move leftover log files to the library and remove the now-empty sorted folders
     for f in folders:
         f = Path(f)

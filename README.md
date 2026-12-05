@@ -7,7 +7,8 @@ and adds species keywords (LEOPARD, BIRD, ...). Runs entirely on your Mac - noth
 **Drag a folder of photos onto the "Wildlife Sorter" app on your Desktop**, click **Sort**, done.
 (Or double-click the app and choose a folder.)
 
-Sorted copies go into a new folder next to it, called "<your folder> - Sorted":
+Sorted copies go straight into **one Wildlife Library** (made next to the first folder you sort,
+then remembered). Every animal has one folder, holding its photos from all years:
 
     Mammals/Leopard/...      Birds/Lilac-breasted Roller/...
     _Check me/<best guess>/  the AI was not sure - have a quick look at these
@@ -16,9 +17,9 @@ Sorted copies go into a new folder next to it, called "<your folder> - Sorted":
 
 - Your originals are never changed. The copies need as much free space as the photos.
 - Press Stop any time; drop the same folder again later and it carries on.
-- **Merge years into one library:** drag one or more "<year> - Sorted" folders onto the app.
-  The photos are moved into **Wildlife Library/<group>/<species>** (e.g. Birds/Bateleur holds every
-  Bateleur from every year). Same file name from another year gets the year added, e.g. IMG_0001 (2007).
+- Same file name from another year gets the year added, e.g. IMG_0001 (2007). RAW+JPG pairs stay together.
+- Dropping a folder again: **Carry on** (only new photos) or **Sort again** (replace its earlier copies).
+- Older "<year> - Sorted" folders: drop them on the app to merge them into the library.
 - Missing an animal? Add a line to species.csv (group,common name,scientific name,regions - e.g. "Kruger Kgalagadi").
 
 ## First-time install
