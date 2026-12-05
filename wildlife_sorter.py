@@ -228,8 +228,9 @@ LOG_FIELDS = ["source", "copy", "group", "species", "scientific_name", "confiden
 
 # ----------------------------------------------------------------------------- labels
 class Label:
-    def __init__(self, group, common, scientific):
+    def __init__(self, group, common, scientific, regions=""):
         self.group, self.common, self.scientific = group, common, scientific
+        self.regions = regions.lower().split()
 
     @property
     def is_animal(self):
@@ -247,15 +248,23 @@ class Label:
         return kws
 
 
-def load_labels(species_csv):
+REGIONS = {"kruger": "Kruger Park", "kgalagadi": "Kgalagadi", "all": "All of southern Africa"}
+
+
+def load_labels(species_csv, region="all"):
+    """Read species.csv. With a region, only animals found there are used
+    (a species with an empty 'regions' column is always used)."""
     labels = []
     with open(species_csv, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             common = (row.get("common_name") or "").strip()
             if not common or common.startswith("#"):
                 continue
-            labels.append(Label((row.get("group") or "Other").strip(), common,
-                                (row.get("scientific_name") or "").strip()))
+            lab = Label((row.get("group") or "Other").strip(), common,
+                        (row.get("scientific_name") or "").strip(), row.get("regions") or "")
+            if region != "all" and lab.regions and region not in lab.regions:
+                continue
+            labels.append(lab)
     if not labels:
         sys.exit(f"No species found in {species_csv}")
     for name in NO_ANIMAL_PROMPTS:
@@ -449,6 +458,24 @@ class ExifTool:
             self.p.kill()
 
 
+# ----------------------------------------------------------------------------- region
+def ask_region(folder_names):
+    """Ask on the Mac which area the photos are from. Returns a key of REGIONS, or None if cancelled."""
+    where = ", ".join(folder_names)[:120]
+    script = ('button returned of (display dialog "Where were the photos in  \\"' + where.replace('"', "'") +
+              '\\"  taken?\\n\\nThe AI then only considers animals and birds that occur there."'
+              ' buttons {"All of southern Africa", "Kgalagadi", "Kruger Park"} default button "Kruger Park"'
+              ' with title "Wildlife Sorter - Region")')
+    try:
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3600)
+    except Exception:
+        return "all"            # not on a Mac: use everything
+    if r.returncode != 0:
+        return None
+    ans = r.stdout.strip()
+    return {"Kruger Park": "kruger", "Kgalagadi": "kgalagadi"}.get(ans, "all")
+
+
 # ----------------------------------------------------------------------------- sorting
 def unique_destination(folder, src):
     """Never overwrite: cameras reuse file names (IMG_0001 comes round again)."""
@@ -492,6 +519,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="Only do this many photos (for a test).")
     ap.add_argument("--download-only", action="store_true", help="Just download the AI model.")
     ap.add_argument("--status-file", help="Write progress here (used by the Wildlife Sorter app).")
+    ap.add_argument("--region", choices=list(REGIONS),
+                    help="Only consider animals of this area. If left out you are asked (on a Mac).")
     args = ap.parse_args()
 
     def report(text):
@@ -505,9 +534,8 @@ def main():
         except Exception:
             pass
 
-    labels = load_labels(args.species)
-
     if args.download_only:
+        labels = load_labels(args.species)
         Classifier(args.model, labels, HERE / "cache")
         print("Model ready.")
         return
@@ -522,6 +550,17 @@ def main():
         if not s.is_dir():
             sys.exit(f"Folder not found: {s}")
     out.mkdir(parents=True, exist_ok=True)
+
+    region = args.region
+    if region is None:
+        region = ask_region([s.name for s in sources])
+        if region is None:
+            print("Cancelled.")
+            report("DONE\nCancelled - nothing was sorted.")
+            return
+    labels = load_labels(args.species, region)
+    n_animals = sum(1 for l in labels if l.is_animal)
+    print(f"Region: {REGIONS[region]} ({n_animals} species)")
 
     log_path = out / LOG_NAME
     done = read_log(log_path)
@@ -647,7 +686,7 @@ def main():
     lines = [f"{v}  {k.replace('[check]', 'Check me (not sure)').replace('[no animal]', 'No animal')}"
              for k, v in summary]
     extra = f"\n... and {len(lines) - 12} more species" if len(lines) > 12 else ""
-    report(f"DONE\nSorted {n} photos.\n\n" + "\n".join(lines[:12]) + extra)
+    report(f"DONE\nSorted {n} photos  (region: {REGIONS[region]}).\n\n" + "\n".join(lines[:12]) + extra)
     print(f"\nSorted photos are in: {out}")
     print(f"Full list (with second and third guesses): {log_path}")
 

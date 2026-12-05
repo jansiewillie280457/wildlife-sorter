@@ -16,7 +16,7 @@ Sorted copies go into a new folder next to it, called "<your folder> - Sorted":
 
 - Your originals are never changed. The copies need as much free space as the photos.
 - Press Stop any time; drop the same folder again later and it carries on.
-- Missing an animal? Add a line to species.csv (group,common name,scientific name).
+- Missing an animal? Add a line to species.csv (group,common name,scientific name,regions - e.g. "Kruger Kgalagadi").
 
 ## First-time install
 1. Download: green **Code** button > **Download ZIP**, unzip, move the folder to your Desktop.
