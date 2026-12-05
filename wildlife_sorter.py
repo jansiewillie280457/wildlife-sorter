@@ -21,6 +21,7 @@ import argparse
 import csv
 import hashlib
 import io
+import json
 import os
 import queue
 import shutil
@@ -612,7 +613,7 @@ def read_log(log_path):
     return done
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Sort wildlife photos into species folders.")
     ap.add_argument("sources", nargs="*", help="Folder(s) with photos")
     ap.add_argument("output", nargs="?", help="Folder for the sorted copies")
@@ -633,7 +634,7 @@ def main():
     ap.add_argument("--status-file", help="Write progress here (used by the Wildlife Sorter app).")
     ap.add_argument("--region", choices=list(REGIONS),
                     help="Only consider animals of this area. If left out you are asked (on a Mac).")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     def report(text):
         if not args.status_file:
@@ -837,5 +838,235 @@ def main():
     print(f"Full list (with second and third guesses): {log_path}")
 
 
+
+# ============================================================================= app mode
+# The Desktop app only hands over the dropped folders; every question is asked from here,
+# so improvements arrive with the automatic update (no rebuilding of the app needed).
+SKIP_FILES = {"_progress.txt", "_progress.txt.tmp", "_program_output.txt", LOG_NAME, ".DS_Store"}
+
+
+def _osa(script):
+    """Run AppleScript; return (ok, output)."""
+    full = "with timeout of 86400 seconds\nactivate\n" + script + "\nend timeout"
+    try:
+        r = subprocess.run(["osascript", "-e", full], capture_output=True, text=True, timeout=86400)
+    except Exception as e:
+        return False, str(e)
+    return r.returncode == 0, (r.stdout if r.returncode == 0 else r.stderr).strip()
+
+
+def _q(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', "'") + '"'
+
+
+def ask(text, buttons, default, cancel=None):
+    """Show a window with buttons; return the button pressed, or None for Cancel."""
+    script = ("return button returned of (display dialog " + _q(text).replace("\n", '" & return & "') +
+              " buttons {" + ", ".join(_q(b) for b in buttons) + "} default button " + _q(default) +
+              ((" cancel button " + _q(cancel)) if cancel else "") + ' with title "Wildlife Sorter")')
+    ok, out = _osa(script)
+    return out if ok else None
+
+
+def tell(text):
+    ask(text, ["OK"], "OK")
+
+
+def is_sorted_folder(p):
+    return " - Sorted" in Path(p).name
+
+
+def _set_status(status_file, text):
+    if status_file:
+        tmp = status_file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        os.replace(tmp, status_file)
+
+
+def _read_status(status_file):
+    try:
+        return Path(status_file).read_text(encoding="utf-8")
+    except Exception:
+        return ""
+
+
+def app_sort(folder, status_file):
+    folder = Path(folder)
+    name = folder.name
+    dst = folder.parent / f"{name} - Sorted"
+    choice = ask(f'Sort the photos in  "{name}"?\n\nSorted copies go into a new folder next to it:\n'
+                 f'"{name} - Sorted"\n\nYour original photos are not changed. You can press Stop at any '
+                 f'time and drop the folder again later to carry on.',
+                 ["Cancel", "Test 200 photos", "Sort"], "Sort", "Cancel")
+    if not choice:
+        return f"{name}: skipped.", None
+    if (dst / LOG_NAME).exists():
+        again = ask("This folder was sorted before.\n\nCarry on: only sort photos that were not done yet.\n"
+                    "Start again: sort everything again with the newest version (the old sorted folder is "
+                    'kept, renamed to "(old)").', ["Cancel", "Start again", "Carry on"], "Carry on", "Cancel")
+        if not again:
+            return f"{name}: skipped.", None
+        if again == "Start again":
+            old = dst.parent / f"{dst.name} (old)"
+            i = 2
+            while old.exists():
+                old = dst.parent / f"{dst.name} (old {i})"
+                i += 1
+            dst.rename(old)
+    argv = [str(folder), str(dst), "--status-file", status_file]
+    if choice == "Test 200 photos":
+        argv += ["--limit", "200"]
+    try:
+        main(argv)
+    except SystemExit as e:
+        return f"{name}: {e}", None
+    text = _read_status(status_file)
+    text = text.split("\n", 1)[1].strip() if text.startswith("DONE") else "finished."
+    return f"{name}:\n{text}", dst
+
+
+def _merge_target(dest_dir, src_file, tag):
+    """Never overwrite: same file name from another year gets the year added."""
+    d = dest_dir / src_file.name
+    if not d.exists():
+        return d
+    d = dest_dir / f"{src_file.stem} ({tag}){src_file.suffix}"
+    n = 2
+    while d.exists():
+        d = dest_dir / f"{src_file.stem} ({tag} {n}){src_file.suffix}"
+        n += 1
+    return d
+
+
+def app_merge(folders, status_file):
+    settings_file = HERE / "settings.json"
+    try:
+        settings = json.loads(settings_file.read_text())
+    except Exception:
+        settings = {}
+    here_lib = Path(folders[0]).parent / "Wildlife Library"
+    lib = Path(settings["library"]) if settings.get("library") else None
+    if lib is None or not lib.parent.exists():
+        lib = here_lib
+    names = ", ".join(Path(f).name for f in folders)
+    text = (f"Merge  {names}  into your Wildlife Library?\n\nLibrary: {lib}\n\n"
+            "Photos of the same animal from all years end up together in one folder "
+            "(e.g. Birds/Bateleur). The photos are MOVED out of the sorted folder(s), so they are "
+            "not stored twice. Your original photos are not touched.")
+    buttons = ["Cancel", "Merge"] if lib == here_lib else ["Cancel", "New library here", "Merge"]
+    ans = ask(text, buttons, "Merge", "Cancel")
+    if not ans:
+        return "Merge cancelled.", None
+    if ans == "New library here":
+        lib = here_lib
+    lib.mkdir(parents=True, exist_ok=True)
+    settings["library"] = str(lib.resolve())
+    try:
+        settings_file.write_text(json.dumps(settings, indent=2))
+    except Exception:
+        pass
+
+    # what to move
+    jobs = []
+    for f in folders:
+        f = Path(f)
+        tag = f.name.split(" - Sorted")[0]
+        for root, dirs, files in os.walk(f):
+            for fn in files:
+                p = Path(root) / fn
+                if fn in SKIP_FILES or fn.startswith(".") or p.suffix.lower() == ".xmp":
+                    continue
+                jobs.append((f, tag, p))
+    total, moved = len(jobs), 0
+    log_rows, start = [], time.time()
+    for k, (f, tag, p) in enumerate(jobs, 1):
+        rel_dir = p.parent.relative_to(f)
+        dest_dir = lib / rel_dir
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        d = _merge_target(dest_dir, p, tag)
+        shutil.move(str(p), str(d))
+        side = p.with_suffix(".xmp")
+        if side.exists():
+            shutil.move(str(side), str(d.with_suffix(".xmp")))
+        moved += 1
+        log_rows.append((str(p), str(d)))
+        if k % 25 == 0 or k == total:
+            _set_status(status_file, f"RUN {k} {total} merging")
+    # keep the logs, with the new places of the photos
+    new_place = dict(log_rows)
+    lib_log = lib / "_library_log.csv"
+    new_file = not lib_log.exists()
+    with open(lib_log, "a", newline="", encoding="utf-8") as out_f:
+        w = csv.DictWriter(out_f, fieldnames=["year_folder"] + LOG_FIELDS)
+        if new_file:
+            w.writeheader()
+        for f in folders:
+            f = Path(f)
+            log = f / LOG_NAME
+            if log.exists():
+                with open(log, newline="", encoding="utf-8") as in_f:
+                    for row in csv.DictReader(in_f):
+                        row["copy"] = new_place.get(row.get("copy") or "", row.get("copy") or "")
+                        row["year_folder"] = f.name
+                        w.writerow({k: row.get(k, "") for k in ["year_folder"] + LOG_FIELDS})
+    # tidy up: move leftover log files to the library and remove the now-empty sorted folders
+    for f in folders:
+        f = Path(f)
+        keep = lib / "_logs" / f.name
+        for fn in SKIP_FILES:
+            if (f / fn).exists() and fn != ".DS_Store":
+                keep.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(f / fn), str(keep / fn))
+        for root, dirs, files in os.walk(f, topdown=False):
+            for fn in files:
+                if fn == ".DS_Store":
+                    try:
+                        os.remove(os.path.join(root, fn))
+                    except OSError:
+                        pass
+            try:
+                os.rmdir(root)
+            except OSError:
+                pass
+    species = sum(1 for g in lib.iterdir() if g.is_dir() and not g.name.startswith("_")
+                  for s_ in g.iterdir() if s_.is_dir())
+    return (f"Merged {moved} photos from {names} into the Wildlife Library.\n"
+            f"The library now has {species} species folders.\n\n{lib}"), lib
+
+
+def app_main(paths, status_file):
+    paths = [Path(p) for p in paths if Path(p).is_dir()]
+    if not paths:
+        _set_status(status_file, "FINISHED\nPlease drop a FOLDER onto Wildlife Sorter (not single photos).")
+        return
+    results, open_path = [], None
+    for p in [p for p in paths if not is_sorted_folder(p)]:
+        text, out = app_sort(p, status_file)
+        results.append(text)
+        open_path = out or open_path
+    merge = [p for p in paths if is_sorted_folder(p)]
+    if merge:
+        if any("(old" in p.name for p in merge):
+            tell('Folders with "(old)" in the name are earlier results that were replaced. '
+                 "They are left out of the merge - you can delete them.")
+            merge = [p for p in merge if "(old" not in p.name]
+        if merge:
+            text, lib = app_merge(merge, status_file)
+            results.append(text)
+            open_path = lib or open_path
+    final = "FINISHED\n" + "\n\n".join(results)
+    if open_path:
+        final += f"\nOPEN {open_path}"
+    _set_status(status_file, final)
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--app":
+        # Wildlife Sorter app: --app STATUS_FILE folder [folder ...]
+        try:
+            app_main(sys.argv[3:], sys.argv[2])
+        except Exception as e:
+            _set_status(sys.argv[2], f"FINISHED\nSomething went wrong: {type(e).__name__}: {e}")
+            raise
+    else:
+        main()
