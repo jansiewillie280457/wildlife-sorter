@@ -197,10 +197,18 @@ def lineage(scientific):
 
 
 HERE = Path(__file__).resolve().parent
-# The app starts us "offline" to skip a needless check; allow downloads so new models
-# can be fetched once (cached files are still used when there is no internet).
-os.environ.pop("HF_HUB_OFFLINE", None)
+# Work offline when every AI model is already downloaded (fast start, no internet needed,
+# nothing that can time out). Only go online to fetch a model that is still missing.
+_HF_CACHE = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"
+_NEEDED = ["models--imageomics--bioclip-2", "models--laion--CLIP-ViT-B-32-laion2B-s34B-b79K"]
+if all((_HF_CACHE / m / "snapshots").is_dir() for m in _NEEDED):
+    os.environ["HF_HUB_OFFLINE"] = "1"
+else:
+    os.environ.pop("HF_HUB_OFFLINE", None)
+    os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "120")   # slow connections: don't give up after 10 s
+    os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "30")
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 
 PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif"}
 RAW_EXTS = {".cr2", ".cr3", ".nef", ".arw", ".orf", ".raf", ".rw2", ".dng", ".pef", ".srw"}
@@ -535,16 +543,23 @@ class ExifTool:
 def ask_region(folder_names):
     """Ask on the Mac which area the photos are from. Returns a key of REGIONS, or None if cancelled."""
     where = ", ".join(folder_names)[:120]
-    script = ('button returned of (display dialog "Where were the photos in  \\"' + where.replace('"', "'") +
+    # "with timeout": otherwise macOS gives up on an unanswered window after 2 minutes
+    script = ('with timeout of 86400 seconds\n'
+              'activate\n'
+              'return button returned of (display dialog "Where were the photos in  \\"' + where.replace('"', "'") +
               '\\"  taken?\\n\\nThe AI then only considers animals and birds that occur there."'
               ' buttons {"All of southern Africa", "Kgalagadi", "Kruger Park"} default button "Kruger Park"'
-              ' with title "Wildlife Sorter - Region")')
+              ' with title "Wildlife Sorter - Region")\n'
+              'end timeout')
     try:
-        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3600)
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=86400)
     except Exception:
         return "all"            # not on a Mac: use everything
     if r.returncode != 0:
-        return None
+        if "-128" in r.stderr:      # cancelled
+            return None
+        print(f"Region window failed ({r.stderr.strip()}) - using all of southern Africa.")
+        return "all"
     ans = r.stdout.strip()
     return {"Kruger Park": "kruger", "Kgalagadi": "kgalagadi"}.get(ans, "all")
 
