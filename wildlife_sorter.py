@@ -200,7 +200,7 @@ HERE = Path(__file__).resolve().parent
 # Work offline when every AI model is already downloaded (fast start, no internet needed,
 # nothing that can time out). Only go online to fetch a model that is still missing.
 _HF_CACHE = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"
-_NEEDED = ["models--imageomics--bioclip-2", "models--laion--CLIP-ViT-B-32-laion2B-s34B-b79K"]
+_NEEDED = ["models--imageomics--bioclip-2"]
 if all((_HF_CACHE / m / "snapshots").is_dir() for m in _NEEDED):
     os.environ["HF_HUB_OFFLINE"] = "1"
 else:
@@ -371,79 +371,98 @@ class Classifier:
             out.append([(int(i), float(v)) for i, v in zip(idx, vals)])
         return out
 
-
-# ----------------------------------------------------------------------------- scene check
-class SceneGate:
-    """A general-purpose AI (CLIP) that knows people, cars, landscapes... The wildlife AI only
-    knows animals, so without this check a photo of people gets the 'nearest' animal."""
-    MODEL = "hf-hub:laion/CLIP-ViT-B-32-laion2B-s34B-b79K"
-    CATEGORIES = {
-        "animal": ["a photo of a wild animal", "a photo of a bird", "a photo of an antelope in the bush",
-                   "a photo of a big cat", "a photo of a reptile", "a photo of an insect",
-                   "a wildlife photo taken on safari"],
-        "People": ["a photo of a person", "a photo of people", "a portrait photo of a man",
-                   "a portrait photo of a woman", "a photo of children", "a group photo of friends",
-                   "a selfie", "a photo of people at a braai", "a photo of a family on holiday"],
-        "Landscapes": ["a landscape photo with no animals", "a photo of a sunset", "a photo of clouds in the sky",
-                       "a photo of trees", "a photo of mountains", "a photo of an empty river",
-                       "a photo of the African bush with no animals", "a photo of dry grassland",
-                       "a photo of red sand dunes", "a photo of a dry riverbed", "a photo of a waterhole with no animals",
-                       "a photo of a single tree in the veld", "a photo of a rainbow", "a photo of lightning and storm clouds"],
-        "Vehicles and camp": ["a photo of a car", "a photo of a safari vehicle", "a photo of a tent",
-                              "a photo of a building", "a photo of an empty dirt road", "a photo of a camp site"],
-        "Pets": ["a photo of a pet dog", "a photo of a pet cat", "a photo of a horse"],
-        "Other": ["a photo of food", "a photo of a document", "a screenshot", "a photo of flowers in a garden",
-                  "a photo inside a house"],
-    }
-
-    def __init__(self, device):
-        import torch
-        import open_clip
-        self.torch, self.device = torch, device
-        self.model, _, self.preprocess = open_clip.create_model_and_transforms(self.MODEL)
-        self.model = self.model.to(device).eval()
-        tok = open_clip.get_tokenizer(self.MODEL)
-        self.cat_of_prompt, prompts = [], []
-        for cat, ps in self.CATEGORIES.items():
-            for p in ps:
-                prompts.append(p)
-                self.cat_of_prompt.append(cat)
-        with torch.no_grad():
-            t = self.model.encode_text(tok(prompts).to(device))
-            self.text = t / t.norm(dim=-1, keepdim=True)
-        self.cats = list(self.CATEGORIES)
-
-    def check(self, images):
-        """-> list of dicts {category: probability}"""
+    def classify_groups(self, groups):
+        """groups: per photo a list of (close-up image, weight). Only animal species are
+        considered (MegaDetector already decided there is an animal).
+        -> per photo [(label_index, probability), ...] top 3"""
         torch = self.torch
-        batch = torch.stack([self.preprocess(im) for im in images]).to(self.device)
+        flat, owner, wts = [], [], []
+        for gi, g in enumerate(groups):
+            for im, w in g:
+                flat.append(self.preprocess(im))
+                owner.append(gi)
+                wts.append(w)
+        if not flat:
+            return [[] for _ in groups]
+        animal_mask = torch.tensor([l.is_animal for l in self.labels], device=self.device)
         with torch.no_grad():
-            f = self.model.encode_image(batch)
+            f = self.model.encode_image(torch.stack(flat).to(self.device))
             f = f / f.norm(dim=-1, keepdim=True)
-            probs = (100.0 * f @ self.text.T).softmax(dim=-1).cpu()
+            logits = 100.0 * f @ self.text_features.T
+            logits = logits.masked_fill(~animal_mask, float("-inf"))
+            p = logits.softmax(dim=-1).cpu()
         out = []
-        for p in probs:
-            d = dict.fromkeys(self.cats, 0.0)
-            for i, v in enumerate(p.tolist()):
-                d[self.cat_of_prompt[i]] += v
-            out.append(d)
+        for gi in range(len(groups)):
+            idx = [k for k, o in enumerate(owner) if o == gi]
+            if not idx:
+                out.append([])
+                continue
+            w = torch.tensor([wts[k] for k in idx]).unsqueeze(-1)
+            prob = (p[idx] * w).sum(0) / w.sum()
+            vals, top = prob.topk(3)
+            out.append([(int(i), float(v)) for i, v in zip(top, vals)])
         return out
 
 
-def scene_decision(scene, species_conf):
-    """Return a '_No animal' sub-folder name, or None to sort it as an animal."""
-    if not scene:
-        return None
-    cat = max(scene, key=scene.get)
-    if cat == "animal":
-        return None
-    if scene["People"] >= 0.4:
-        return "People"
-    if scene["animal"] < 0.3:              # clearly not a wildlife photo
-        return cat
-    if scene[cat] > scene["animal"] and species_conf < 0.8:
-        return cat                          # more landscape than animal, and the animal is unclear
-    return None
+# ----------------------------------------------------------------------------- detector
+class AnimalDetector:
+    """MegaDetector (made for wildlife photos): finds animals, people and vehicles and
+    draws a box around each. The species AI then only looks at a close-up of the animal."""
+    URL = "https://github.com/agentmorris/MegaDetector/releases/download/v5.0/md_v5a.0.0.pt"
+    NAMES = {"1": "animal", "2": "person", "3": "vehicle"}
+
+    def __init__(self, cache_dir, device):
+        try:
+            import megadetector  # noqa: F401
+        except ImportError:
+            print("Installing MegaDetector (one time, a few minutes)...")
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "megadetector"], check=True)
+        weights = Path(cache_dir) / "md_v5a.0.0.pt"
+        if not weights.exists() or weights.stat().st_size < 200_000_000:
+            print("Downloading MegaDetector model (one time, 280 MB)...")
+            import urllib.request
+            weights.parent.mkdir(parents=True, exist_ok=True)
+            part = weights.with_suffix(".part")
+            urllib.request.urlretrieve(self.URL, part)
+            os.replace(part, weights)
+        from megadetector.detection.run_detector import load_detector
+        try:
+            self.det = load_detector(str(weights), detector_options={"device": device})
+        except TypeError:
+            self.det = load_detector(str(weights))
+
+    def detect(self, image):
+        """-> list of (kind, confidence, (x, y, w, h) as fractions of the photo)"""
+        r = self.det.generate_detections_one_image(image, "photo", detection_threshold=0.1)
+        return [(self.NAMES.get(str(d["category"]), "other"), float(d["conf"]), tuple(d["bbox"]))
+                for d in (r.get("detections") or [])]
+
+
+def decide(detections):
+    """-> ('animal', boxes) / ('People', []) / ('Vehicles', []) / ('No animal found', [])"""
+    animals = sorted([d for d in detections if d[0] == "animal" and d[1] >= 0.2], key=lambda d: -d[1])
+    a = animals[0][1] if animals else 0.0
+    p = max([d[1] for d in detections if d[0] == "person"] or [0.0])
+    v = max([d[1] for d in detections if d[0] == "vehicle"] or [0.0])
+    if p >= 0.3 and p >= a:
+        return "People", []
+    if animals:
+        return "animal", animals[:3]
+    if v >= 0.4:
+        return "Vehicles", []
+    return "No animal found", []
+
+
+def close_up(image, box, pad=0.25):
+    """Square close-up around a detection box, with some room around the animal."""
+    W, H = image.size
+    x, y, w, h = box
+    cx, cy = (x + w / 2) * W, (y + h / 2) * H
+    side = max(w * W, h * H) * (1 + 2 * pad)
+    side = max(side, 64)
+    l, t = max(0, cx - side / 2), max(0, cy - side / 2)
+    r, b = min(W, cx + side / 2), min(H, cy + side / 2)
+    return image.crop((int(l), int(t), int(r), int(b)))
 
 
 # ----------------------------------------------------------------------------- images
@@ -460,10 +479,10 @@ def load_image(path):
             img = Image.fromarray(thumb.data)
     else:
         img = Image.open(path)
-    img.draft("RGB", (900, 900))  # decode big JPEGs at reduced size: much faster
+    img.draft("RGB", (1280, 1280))  # decode big JPEGs at reduced size: much faster
     img = ImageOps.exif_transpose(img)
     img = img.convert("RGB")
-    img.thumbnail((900, 900))
+    img.thumbnail((1280, 1280))
     return img
 
 
@@ -676,15 +695,14 @@ def main():
         print("WARNING: exiftool not found - photos will be sorted but keywords not added.")
 
     clf = Classifier(args.model, labels, HERE / "cache")
+    report(f"LOADING 0 {len(todo)}")
     try:
-        print("Loading the people/landscape check (first time downloads ~600 MB)...")
-        gate = SceneGate(clf.device)
+        detector = AnimalDetector(HERE / "cache", clf.device)
+        detector_problem = ""
     except Exception as e:
-        print(f"WARNING: people/landscape check not available ({e}) - continuing without it.")
-        gate = None
-        gate_problem = f"{type(e).__name__}: {e}"[:200]
-    else:
-        gate_problem = ""
+        print(f"WARNING: MegaDetector not available ({e}) - using the old method.")
+        detector = None
+        detector_problem = f"{type(e).__name__}: {e}"[:200]
 
     new_log = not log_path.exists()
     log_f = open(log_path, "a", newline="", encoding="utf-8")
@@ -720,21 +738,35 @@ def main():
                 if err is not None:
                     print(f"  could not read {p.name}: {err}")
                     log.writerow({"source": str(p), "status": "unreadable"})
-            results = clf.classify([im for _, im in good]) if good else []
-            scenes = gate.check([im for _, im in good]) if (gate and good) else [None] * len(good)
-            for (src, _), top, scene in zip(good, results, scenes):
-                best_i, best_p = top[0]
-                lab = labels[best_i]
-                scene_cat = scene_decision(scene, best_p)
-                if scene_cat:
-                    lab = Label("_No animal", scene_cat, "")
-                    status, folder = "no animal", out / "_No animal" / scene_cat
-                elif not lab.is_animal:
-                    status, folder = "no animal", out / "_No animal"
-                elif best_p >= args.threshold:
-                    status, folder = "sorted", out / safe_name(lab.group) / safe_name(lab.common)
+            if detector:
+                kinds, groups = [], []
+                for _, im in good:
+                    try:
+                        kind, boxes = decide(detector.detect(im))
+                    except Exception as e:
+                        print(f"  detector failed on a photo: {e}")
+                        kind, boxes = "animal", [("animal", 1.0, (0.0, 0.0, 1.0, 1.0))]
+                    kinds.append(kind)
+                    groups.append([(close_up(im, bx), conf) for _, conf, bx in boxes])
+                results = clf.classify_groups(groups)
+            else:
+                results = clf.classify([im for _, im in good]) if good else []
+                kinds = ["animal"] * len(good)
+            for (src, _), top, kind in zip(good, results, kinds):
+                if kind != "animal" or not top:
+                    lab = Label("_No animal", kind if kind != "animal" else "No animal found", "")
+                    status, folder = "no animal", out / "_No animal" / safe_name(lab.common)
+                    top = [(-1, 1.0)]
                 else:
-                    status, folder = "check", out / "_Check me" / safe_name(lab.common)
+                    best_i, best_p = top[0]
+                    lab = labels[best_i]
+                    if not lab.is_animal:
+                        status, folder = "no animal", out / "_No animal"
+                    elif best_p >= args.threshold:
+                        status, folder = "sorted", out / safe_name(lab.group) / safe_name(lab.common)
+                    else:
+                        status, folder = "check", out / "_Check me" / safe_name(lab.common)
+                best_p = top[0][1]
 
                 dest = ""
                 if not args.no_copy:
@@ -798,8 +830,8 @@ def main():
     lines = [f"{v}  {k.replace('[check]', 'Check me (not sure)').replace('[no animal: ', 'No animal: ').replace(']', '')}"
              for k, v in summary]
     extra = f"\n... and {len(lines) - 12} more species" if len(lines) > 12 else ""
-    warn = (f"\n\nNOTE for Claude: the people/landscape check did not work: {gate_problem}"
-            if gate_problem else "")
+    warn = (f"\n\nNOTE for Claude: MegaDetector did not work: {detector_problem}"
+            if detector_problem else "")
     report(f"DONE\nSorted {n} photos  (region: {REGIONS[region]}).\n\n" + "\n".join(lines[:12]) + extra + warn)
     print(f"\nSorted photos are in: {out}")
     print(f"Full list (with second and third guesses): {log_path}")
