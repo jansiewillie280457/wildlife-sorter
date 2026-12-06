@@ -5,3 +5,5 @@ __pycache__/
 .DS_Store
 settings.json
 _run_status.txt*
+my_species.csv
+_viewer_output.txt

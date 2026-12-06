@@ -167,7 +167,7 @@ for args in [
     ("Python", C, "Reptilia", "Squamata", "Pythonidae"),
     ("Dendroaspis Naja", C, "Reptilia", "Squamata", "Elapidae"),
     ("Bitis", C, "Reptilia", "Squamata", "Viperidae"),
-    ("Dispholidus", C, "Reptilia", "Squamata", "Colubridae"),
+    ("Dispholidus Thelotornis", C, "Reptilia", "Squamata", "Colubridae"),
     ("Stigmochelys", C, "Reptilia", "Testudines", "Testudinidae"),
     ("Pelomedusa Pelusios", C, "Reptilia", "Testudines", "Pelomedusidae"),
     ("Chiromantis", C, "Amphibia", "Anura", "Rhacophoridae"),
@@ -273,6 +273,21 @@ class Label:
         return kws
 
 
+MY_SPECIES = HERE / "my_species.csv"
+SPECIES_FIELDS = ["group", "common_name", "afrikaans_name", "scientific_name", "regions"]
+GROUP_NAMES = ["Mammals", "Birds", "Reptiles", "Frogs", "Insects and Spiders"]
+
+
+def add_my_species(group, common, afrikaans, scientific):
+    new = not MY_SPECIES.exists()
+    with open(MY_SPECIES, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=SPECIES_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({"group": group, "common_name": common, "afrikaans_name": afrikaans,
+                    "scientific_name": scientific, "regions": ""})
+
+
 REGIONS = {"kruger": "Kruger Park", "kgalagadi": "Kgalagadi", "all": "All of southern Africa"}
 
 
@@ -280,11 +295,17 @@ def load_labels(species_csv, region="all"):
     """Read species.csv. With a region, only animals found there are used
     (a species with an empty 'regions' column is always used)."""
     labels = []
-    with open(species_csv, newline="", encoding="utf-8-sig") as f:
+    files = [Path(species_csv)]
+    if MY_SPECIES.exists():                 # animals added in the library window
+        files.append(MY_SPECIES)
+    seen = set()
+    for path in files:
+      with open(path, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             common = (row.get("common_name") or "").strip()
-            if not common or common.startswith("#"):
+            if not common or common.startswith("#") or common.lower() in seen:
                 continue
+            seen.add(common.lower())
             lab = Label((row.get("group") or "Other").strip(), common,
                         (row.get("scientific_name") or "").strip(), row.get("regions") or "",
                         row.get("afrikaans_name") or "")
@@ -626,6 +647,12 @@ def read_log(log_path):
     return done
 
 
+def plain(s):
+    """lower case, no accents: 'Spookvoël' -> 'spookvoel'"""
+    s = unicodedata.normalize("NFKD", str(s).lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
 def nfc(s):
     """macOS can spell 'ë' in two ways; compare names in one spelling."""
     return unicodedata.normalize("NFC", str(s))
@@ -660,12 +687,22 @@ def tidy_library(lib, species_csv=None):
     labels = load_labels(species_csv or HERE / "species.csv")
     rename = {nfc(safe_name(l.common)): l.folder for l in labels
               if l.is_animal and l.folder != safe_name(l.common)}
+    by_sci = {plain(l.scientific): l for l in labels if l.is_animal and " " in l.scientific}
+
+    def new_name(name):
+        if nfc(name) in rename:
+            return rename[nfc(name)]
+        p = plain(name)
+        for sci, l in by_sci.items():           # a folder made by hand with the scientific name in it
+            if sci in p and nfc(name) != nfc(l.folder):
+                return l.folder
+        return None
     dir_map, file_map = {}, {}
     for g in sorted(lib.iterdir()):
         if not g.is_dir() or g.name.startswith(".") or (g.name.startswith("_") and g.name != "_Check me"):
             continue
         for d in sorted(g.iterdir()):
-            new = rename.get(nfc(d.name)) if d.is_dir() else None
+            new = new_name(d.name) if d.is_dir() else None
             if not new:
                 continue
             target = g / new
@@ -1314,14 +1351,9 @@ def app_main(paths, status_file):
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
+VIEWER_VERSION = "2"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
-
-
-def plain(s):
-    """lower case, no accents: 'Spookvoël' -> 'spookvoel'"""
-    s = unicodedata.normalize("NFKD", str(s).lower())
-    return "".join(c for c in s if not unicodedata.combining(c))
 
 
 class PhotoLibrary:
@@ -1377,6 +1409,12 @@ class PhotoLibrary:
     def scan(self):
         with self.lock:
             self.ready, self.scanned = False, 0
+        if not sort_is_busy():
+            try:
+                with self.lock:
+                    tidy_library(self.lib)
+            except Exception as ex:
+                print(f"could not tidy the library: {ex}")
         log = self._read_log()
         entries = []
 
@@ -1527,6 +1565,21 @@ class PhotoLibrary:
         n_none = sum(1 for e in self.entries if e["kind"] == "noanimal" and not e.get("gone"))
         return {"species": rows, "check": n_check, "noanimal": n_none,
                 "photos": sum(s["n"] for s in stats.values())}
+
+    def add_animal(self, group, en, af, sci):
+        en, af, sci = en.strip(), af.strip(), sci.strip()
+        if group not in GROUP_NAMES or not en:
+            return False, "Please give the English name and choose a group."
+        with self.lock:
+            if en in self.by_common:
+                return True, self.label_json(self.by_common[en])
+            add_my_species(group, en, af, sci)
+            lab = Label(group, en, sci, "", af)
+            self.labels.append(lab)
+            self.by_common[en] = lab
+            self.by_folder[nfc(lab.folder)] = lab
+            self.by_folder[nfc(safe_name(en))] = lab
+            return True, self.label_json(lab)
 
     def all_labels(self):
         return [self.label_json(l) for l in sorted(self.labels, key=lambda l: l.common)]
@@ -1679,6 +1732,16 @@ def _change_keywords(self, path, remove, add):
 ExifTool.change_keywords = _change_keywords
 
 
+def sort_is_busy():
+    """True while the Wildlife Sorter app is sorting (it updates _run_status.txt as it goes)."""
+    st = HERE / "_run_status.txt"
+    try:
+        return (time.time() - st.stat().st_mtime < 15 * 60
+                and not st.read_text(encoding="utf-8").startswith("FINISHED"))
+    except OSError:
+        return False
+
+
 def viewer_main():
     import http.server
     import urllib.parse
@@ -1700,9 +1763,15 @@ def viewer_main():
     for port in range(VIEWER_PORT, VIEWER_PORT + 10):
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hello", timeout=2) as r:
-                if r.read().decode().startswith("wildlife"):
-                    subprocess.run(["open", f"http://127.0.0.1:{port}/"])
-                    return
+                answer = r.read().decode()
+            if answer == f"wildlife {VIEWER_VERSION}":
+                subprocess.run(["open", f"http://127.0.0.1:{port}/"])
+                return
+            if answer.startswith("wildlife"):          # an older version is still open: close it
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"{}",
+                                             headers={"X-Wildlife": "1"}, method="POST")
+                urllib.request.urlopen(req, timeout=5).read()
+                time.sleep(1.5)
         except Exception:
             pass
 
@@ -1735,7 +1804,7 @@ def viewer_main():
                 if u.path == "/":
                     self._send(VIEWER_HTML.encode("utf-8"), "text/html; charset=utf-8")
                 elif u.path == "/api/hello":
-                    self._send(b"wildlife", "text/plain")
+                    self._send(f"wildlife {VIEWER_VERSION}".encode(), "text/plain")
                 elif u.path == "/api/status":
                     self._send({"ready": photos.ready, "scanned": photos.scanned, "lib": str(photos.lib)})
                 elif u.path == "/api/labels":
@@ -1769,6 +1838,10 @@ def viewer_main():
                 if path == "/api/move":
                     ok, msg = photos.move(int(body["id"]), body["target"])
                     self._send({"ok": ok, "message": msg})
+                elif path == "/api/addanimal":
+                    ok, res = photos.add_animal(body.get("group", ""), body.get("en", ""),
+                                                body.get("af", ""), body.get("sci", ""))
+                    self._send({"ok": ok, "label": res} if ok else {"ok": False, "message": res})
                 elif path == "/api/delete":
                     ok, msg = photos.delete(int(body["id"]))
                     self._send({"ok": ok, "message": msg})
@@ -1897,6 +1970,11 @@ td.sci{font-style:italic;color:var(--soft)}
 #view .muted{color:#aaa79c}
 #view input{background:#fff;color:#222}
 .loading{padding:60px;text-align:center}
+#newanimal{position:fixed;inset:0;background:rgba(20,20,18,.55);z-index:40;display:flex;align-items:center;justify-content:center}
+#newanimal .modal{background:#fff;color:var(--ink);border-radius:14px;padding:26px;width:520px;max-width:94vw}
+#newanimal h2{margin:0 0 6px;font-size:22px}
+#newanimal label{display:block;margin-top:12px;font-size:15px;color:var(--soft)}
+#newanimal input,#newanimal select{margin-top:4px;font-size:17px;padding:9px 11px;border:1px solid #cfc7b5;border-radius:8px;width:100%;color:var(--ink);background:#fff}
 </style></head><body>
 <header>
   <h1>Wildlife Library</h1>
@@ -1977,9 +2055,33 @@ async function moveCheck(target){
   toast(r.message); CHECK.splice(CI,1); show('check');
 }
 function moveOther(){
-  const l=labelFromInput($('#other').value);
-  if(!l){toast('Pick an animal from the list (start typing its name)');return}
+  const v=$('#other').value.trim();
+  if(!v){toast('Type the name of the animal first');return}
+  const l=labelFromInput(v);
+  if(!l){askNew(v,lab=>moveCheck(lab.en));return}
   moveCheck(l.en);
+}
+function askNew(typed,then){
+  const groups=['Mammals','Birds','Reptiles','Frogs','Insects and Spiders'];
+  const d=document.createElement('div'); d.id='newanimal';
+  d.innerHTML=`<div class="modal"><h2>"${esc(typed)}" is not in the animal list yet</h2>
+   <p class="muted">Add it as a new animal? It gets its own folder, and from now on the program also looks for it when sorting.</p>
+   <label>English name<input type="text" id="na-en" value="${esc(typed)}"></label>
+   <label>Afrikaans name<input type="text" id="na-af" placeholder="e.g. Takslang"></label>
+   <label>Scientific name (if you know it)<input type="text" id="na-sci" placeholder="e.g. Thelotornis capensis"></label>
+   <label>Group<select id="na-group">${groups.map(g=>`<option>${g}</option>`).join('')}</select></label>
+   <div class="row" style="margin-top:16px"><button class="btn main" id="na-ok">Add this animal and put the photo there</button><button class="btn" id="na-cancel">Cancel</button></div>
+   <p class="muted small">Or press Cancel and pick a name from the list that appears while you type.</p></div>`;
+  document.body.appendChild(d); $('#na-en').focus();
+  $('#na-cancel').onclick=()=>d.remove();
+  $('#na-ok').onclick=async()=>{
+    const r=await post('/api/addanimal',{en:$('#na-en').value,af:$('#na-af').value,sci:$('#na-sci').value,group:$('#na-group').value});
+    if(!r.ok){alert(r.message);return}
+    d.remove();
+    if(!LABELS.find(x=>x.en===r.label.en)){LABELS.push(r.label);LABELS.sort((a,b)=>a.en.localeCompare(b.en));
+      $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('')}
+    then(r.label);
+  };
 }
 async function delCheck(){
   if(!confirm('Put this copy in the Trash?\n\nYour original photo is not touched.'))return;
@@ -2026,7 +2128,8 @@ function drawView(){
 }
 async function fixView(target){
   const p=RESULTS[VI];
-  if(!target){const l=labelFromInput($('#fix').value); if(!l){toast('Pick an animal from the list (start typing its name)');return} target=l.en}
+  if(!target){const v=$('#fix').value.trim(); if(!v){toast('Type the name of the animal first');return}
+    const l=labelFromInput(v); if(!l){askNew(v,lab=>fixView(lab.en));return} target=l.en}
   const r=await post('/api/move',{id:p.id,target}); if(!r.ok){alert(r.message);return}
   toast(r.message);
   const l=LABELS.find(x=>x.en===target);
@@ -2066,7 +2169,7 @@ function drawSpeciesTable(){
 async function refresh(){await post('/api/refresh');await new Promise(r=>setTimeout(r,300));await waitReady();CHECK=await get('/api/check');CI=0;RESULTS=[];show(TAB);toast('Library read again')}
 async function quit(){await post('/api/quit');document.body.innerHTML='<div class="loading big">The Wildlife Library window is closed. You can close this browser tab.</div>'}
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT') return;
+  if(['INPUT','SELECT'].includes(e.target.tagName)||$('#newanimal')) return;
   if($('#view').classList.contains('show')){
     if(e.key==='Escape') closeView();
     if(e.key==='ArrowRight'){VI=Math.min(RESULTS.length-1,VI+1);drawView()}
