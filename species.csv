@@ -1,459 +1,459 @@
-group,common_name,scientific_name,regions
-Mammals,Leopard,Panthera pardus,Kruger Kgalagadi
-Mammals,Lion,Panthera leo,Kruger Kgalagadi
-Mammals,Cheetah,Acinonyx jubatus,Kruger Kgalagadi
-Mammals,Caracal,Caracal caracal,Kruger Kgalagadi
-Mammals,Serval,Leptailurus serval,Kruger
-Mammals,African Wildcat,Felis lybica,Kruger Kgalagadi
-Mammals,Black-footed Cat,Felis nigripes,Kgalagadi
-Mammals,Spotted Hyena,Crocuta crocuta,Kruger Kgalagadi
-Mammals,Brown Hyena,Parahyaena brunnea,Kruger Kgalagadi
-Mammals,Aardwolf,Proteles cristatus,Kruger Kgalagadi
-Mammals,African Wild Dog,Lycaon pictus,Kruger Kgalagadi
-Mammals,Black-backed Jackal,Canis mesomelas,Kruger Kgalagadi
-Mammals,Side-striped Jackal,Canis adustus,Kruger
-Mammals,Bat-eared Fox,Otocyon megalotis,Kgalagadi
-Mammals,Cape Fox,Vulpes chama,Kgalagadi
-Mammals,Honey Badger,Mellivora capensis,Kruger Kgalagadi
-Mammals,African Civet,Civettictis civetta,Kruger
-Mammals,Large-spotted Genet,Genetta maculata,Kruger
-Mammals,Small-spotted Genet,Genetta genetta,Kruger Kgalagadi
-Mammals,Meerkat,Suricata suricatta,Kgalagadi
-Mammals,Banded Mongoose,Mungos mungo,Kruger Kgalagadi
-Mammals,Dwarf Mongoose,Helogale parvula,Kruger
-Mammals,Slender Mongoose,Herpestes sanguineus,Kruger Kgalagadi
-Mammals,Yellow Mongoose,Cynictis penicillata,Kgalagadi
-Mammals,Water Mongoose,Atilax paludinosus,Kruger
-Mammals,White-tailed Mongoose,Ichneumia albicauda,Kruger
-Mammals,Cape Grey Mongoose,Herpestes pulverulentus,Other
-Mammals,Striped Polecat,Ictonyx striatus,Kruger Kgalagadi
-Mammals,Cape Clawless Otter,Aonyx capensis,Kruger
-Mammals,Spotted-necked Otter,Hydrictis maculicollis,Other
-Mammals,African Elephant,Loxodonta africana,Kruger
-Mammals,White Rhinoceros,Ceratotherium simum,Kruger
-Mammals,Black Rhinoceros,Diceros bicornis,Kruger
-Mammals,Hippopotamus,Hippopotamus amphibius,Kruger
-Mammals,Giraffe,Giraffa camelopardalis,Kruger Kgalagadi
-Mammals,Plains Zebra,Equus quagga,Kruger
-Mammals,Mountain Zebra,Equus zebra,Other
-Mammals,African Buffalo,Syncerus caffer,Kruger
-Mammals,Common Warthog,Phacochoerus africanus,Kruger Kgalagadi
-Mammals,Bushpig,Potamochoerus larvatus,Kruger
-Mammals,Impala,Aepyceros melampus,Kruger
-Mammals,Greater Kudu,Tragelaphus strepsiceros,Kruger Kgalagadi
-Mammals,Nyala,Tragelaphus angasii,Kruger
-Mammals,Bushbuck,Tragelaphus scriptus,Kruger
-Mammals,Common Eland,Taurotragus oryx,Kruger Kgalagadi
-Mammals,Sable Antelope,Hippotragus niger,Kruger
-Mammals,Roan Antelope,Hippotragus equinus,Kruger
-Mammals,Gemsbok,Oryx gazella,Kgalagadi
-Mammals,Blue Wildebeest,Connochaetes taurinus,Kruger Kgalagadi
-Mammals,Black Wildebeest,Connochaetes gnou,Other
-Mammals,Red Hartebeest,Alcelaphus caama,Kgalagadi
-Mammals,Tsessebe,Damaliscus lunatus,Kruger
-Mammals,Blesbok,Damaliscus pygargus,Other
-Mammals,Springbok,Antidorcas marsupialis,Kgalagadi
-Mammals,Waterbuck,Kobus ellipsiprymnus,Kruger
-Mammals,Red Lechwe,Kobus leche,Other
-Mammals,Common Reedbuck,Redunca arundinum,Kruger
-Mammals,Mountain Reedbuck,Redunca fulvorufula,Kruger
-Mammals,Grey Rhebok,Pelea capreolus,Other
-Mammals,Klipspringer,Oreotragus oreotragus,Kruger
-Mammals,Steenbok,Raphicerus campestris,Kruger Kgalagadi
-Mammals,Sharpe's Grysbok,Raphicerus sharpei,Kruger
-Mammals,Common Duiker,Sylvicapra grimmia,Kruger Kgalagadi
-Mammals,Red Duiker,Cephalophus natalensis,Kruger
-Mammals,Blue Duiker,Philantomba monticola,Other
-Mammals,Suni,Neotragus moschatus,Kruger
-Mammals,Oribi,Ourebia ourebi,Other
-Mammals,Chacma Baboon,Papio ursinus,Kruger Kgalagadi
-Mammals,Vervet Monkey,Chlorocebus pygerythrus,Kruger
-Mammals,Samango Monkey,Cercopithecus albogularis,Kruger
-Mammals,Thick-tailed Bushbaby,Otolemur crassicaudatus,Kruger
-Mammals,Southern Lesser Galago,Galago moholi,Kruger
-Mammals,Rock Hyrax,Procavia capensis,Kruger
-Mammals,Aardvark,Orycteropus afer,Kruger Kgalagadi
-Mammals,Ground Pangolin,Smutsia temminckii,Kruger Kgalagadi
-Mammals,Cape Porcupine,Hystrix africaeaustralis,Kruger Kgalagadi
-Mammals,Scrub Hare,Lepus saxatilis,Kruger Kgalagadi
-Mammals,Cape Hare,Lepus capensis,Kgalagadi
-Mammals,Springhare,Pedetes capensis,Kruger Kgalagadi
-Mammals,Tree Squirrel,Paraxerus cepapi,Kruger
-Mammals,Cape Ground Squirrel,Xerus inauris,Kgalagadi
-Mammals,Four-striped Grass Mouse,Rhabdomys pumilio,Kgalagadi
-Mammals,Bat,Chiroptera,Kruger Kgalagadi
-Mammals,Cape Fur Seal,Arctocephalus pusillus,Other
-Mammals,Southern Right Whale,Eubalaena australis,Other
-Mammals,Humpback Whale,Megaptera novaeangliae,Other
-Mammals,Bottlenose Dolphin,Tursiops aduncus,Other
-Birds,Common Ostrich,Struthio camelus,Kruger Kgalagadi
-Birds,Kori Bustard,Ardeotis kori,Kruger Kgalagadi
-Birds,Ludwig's Bustard,Neotis ludwigii,Kgalagadi
-Birds,Northern Black Korhaan,Afrotis afraoides,Kgalagadi
-Birds,Red-crested Korhaan,Lophotis ruficrista,Kruger Kgalagadi
-Birds,Black-bellied Bustard,Lissotis melanogaster,Kruger
-Birds,Secretarybird,Sagittarius serpentarius,Kruger Kgalagadi
-Birds,Southern Ground Hornbill,Bucorvus leadbeateri,Kruger
-Birds,Southern Yellow-billed Hornbill,Tockus leucomelas,Kruger Kgalagadi
-Birds,Southern Red-billed Hornbill,Tockus rufirostris,Kruger
-Birds,African Grey Hornbill,Lophoceros nasutus,Kruger Kgalagadi
-Birds,Crowned Hornbill,Lophoceros alboterminatus,Kruger
-Birds,Trumpeter Hornbill,Bycanistes bucinator,Kruger
-Birds,Lilac-breasted Roller,Coracias caudatus,Kruger Kgalagadi
-Birds,European Roller,Coracias garrulus,Kruger Kgalagadi
-Birds,Purple Roller,Coracias naevius,Kruger Kgalagadi
-Birds,Broad-billed Roller,Eurystomus glaucurus,Kruger
-Birds,African Hoopoe,Upupa africana,Kruger Kgalagadi
-Birds,Green Wood Hoopoe,Phoeniculus purpureus,Kruger
-Birds,Common Scimitarbill,Rhinopomastus cyanomelas,Kruger Kgalagadi
-Birds,Grey Go-away-bird,Corythaixoides concolor,Kruger Kgalagadi
-Birds,Purple-crested Turaco,Gallirex porphyreolophus,Kruger
-Birds,Knysna Turaco,Tauraco corythaix,Other
-Birds,Burchell's Coucal,Centropus burchellii,Kruger
-Birds,Diederik Cuckoo,Chrysococcyx caprius,Kruger Kgalagadi
-Birds,Jacobin Cuckoo,Clamator jacobinus,Kruger Kgalagadi
-Birds,Speckled Mousebird,Colius striatus,Kruger
-Birds,Red-faced Mousebird,Urocolius indicus,Kruger Kgalagadi
-Birds,White-backed Mousebird,Colius colius,Kgalagadi
-Birds,Brown-hooded Kingfisher,Halcyon albiventris,Kruger
-Birds,Woodland Kingfisher,Halcyon senegalensis,Kruger
-Birds,Striped Kingfisher,Halcyon chelicuti,Kruger
-Birds,Pied Kingfisher,Ceryle rudis,Kruger
-Birds,Giant Kingfisher,Megaceryle maxima,Kruger
-Birds,Malachite Kingfisher,Corythornis cristatus,Kruger
-Birds,African Pygmy Kingfisher,Ispidina picta,Kruger
-Birds,Little Bee-eater,Merops pusillus,Kruger
-Birds,European Bee-eater,Merops apiaster,Kruger Kgalagadi
-Birds,White-fronted Bee-eater,Merops bullockoides,Kruger
-Birds,Southern Carmine Bee-eater,Merops nubicoides,Kruger
-Birds,Swallow-tailed Bee-eater,Merops hirundineus,Kgalagadi
-Birds,Blue-cheeked Bee-eater,Merops persicus,Kruger Kgalagadi
-Birds,Black-collared Barbet,Lybius torquatus,Kruger
-Birds,Acacia Pied Barbet,Tricholaema leucomelas,Kruger Kgalagadi
-Birds,Crested Barbet,Trachyphonus vaillantii,Kruger
-Birds,Golden-tailed Woodpecker,Campethera abingoni,Kruger Kgalagadi
-Birds,Bearded Woodpecker,Chloropicus namaquus,Kruger Kgalagadi
-Birds,Cardinal Woodpecker,Dendropicos fuscescens,Kruger Kgalagadi
-Birds,Greater Honeyguide,Indicator indicator,Kruger
-Birds,Speckled Pigeon,Columba guinea,Kruger Kgalagadi
-Birds,Rock Dove,Columba livia,Kruger Kgalagadi
-Birds,African Green Pigeon,Treron calvus,Kruger
-Birds,Cape Turtle Dove,Streptopelia capicola,Kruger Kgalagadi
-Birds,Red-eyed Dove,Streptopelia semitorquata,Kruger
-Birds,Laughing Dove,Spilopelia senegalensis,Kruger Kgalagadi
-Birds,Namaqua Dove,Oena capensis,Kruger Kgalagadi
-Birds,Emerald-spotted Wood Dove,Turtur chalcospilos,Kruger
-Birds,Namaqua Sandgrouse,Pterocles namaqua,Kgalagadi
-Birds,Burchell's Sandgrouse,Pterocles burchelli,Kgalagadi
-Birds,Double-banded Sandgrouse,Pterocles bicinctus,Kruger Kgalagadi
-Birds,Brown-headed Parrot,Poicephalus cryptoxanthus,Kruger
-Birds,Meyer's Parrot,Poicephalus meyeri,Kruger
-Birds,Rosy-faced Lovebird,Agapornis roseicollis,Other
-Birds,Verreaux's Eagle-Owl,Bubo lacteus,Kruger Kgalagadi
-Birds,Spotted Eagle-Owl,Bubo africanus,Kruger Kgalagadi
-Birds,Cape Eagle-Owl,Bubo capensis,Other
-Birds,Pel's Fishing Owl,Scotopelia peli,Kruger
-Birds,Western Barn Owl,Tyto alba,Kruger Kgalagadi
-Birds,Southern White-faced Owl,Ptilopsis granti,Kruger Kgalagadi
-Birds,African Scops Owl,Otus senegalensis,Kruger Kgalagadi
-Birds,Pearl-spotted Owlet,Glaucidium perlatum,Kruger Kgalagadi
-Birds,African Barred Owlet,Glaucidium capense,Kruger
-Birds,Marsh Owl,Asio capensis,Kruger
-Birds,African Wood Owl,Strix woodfordii,Kruger
-Birds,Fiery-necked Nightjar,Caprimulgus pectoralis,Kruger
-Birds,Rufous-cheeked Nightjar,Caprimulgus rufigena,Kruger Kgalagadi
-Birds,Martial Eagle,Polemaetus bellicosus,Kruger Kgalagadi
-Birds,Tawny Eagle,Aquila rapax,Kruger Kgalagadi
-Birds,Steppe Eagle,Aquila nipalensis,Kruger Kgalagadi
-Birds,Verreaux's Eagle,Aquila verreauxii,Kruger
-Birds,Wahlberg's Eagle,Hieraaetus wahlbergi,Kruger Kgalagadi
-Birds,Booted Eagle,Hieraaetus pennatus,Kruger Kgalagadi
-Birds,African Hawk-Eagle,Aquila spilogaster,Kruger
-Birds,Crowned Eagle,Stephanoaetus coronatus,Kruger
-Birds,Bateleur,Terathopius ecaudatus,Kruger Kgalagadi
-Birds,Brown Snake Eagle,Circaetus cinereus,Kruger Kgalagadi
-Birds,Black-chested Snake Eagle,Circaetus pectoralis,Kruger Kgalagadi
-Birds,African Fish Eagle,Haliaeetus vocifer,Kruger
-Birds,Long-crested Eagle,Lophaetus occipitalis,Kruger
-Birds,Lesser Spotted Eagle,Clanga pomarina,Kruger
-Birds,Black-winged Kite,Elanus caeruleus,Kruger Kgalagadi
-Birds,Yellow-billed Kite,Milvus aegyptius,Kruger Kgalagadi
-Birds,Black Kite,Milvus migrans,Kruger Kgalagadi
-Birds,Jackal Buzzard,Buteo rufofuscus,Other
-Birds,Steppe Buzzard,Buteo buteo,Kruger Kgalagadi
-Birds,Lizard Buzzard,Kaupifalco monogrammicus,Kruger
-Birds,African Harrier-Hawk,Polyboroides typus,Kruger Kgalagadi
-Birds,Gabar Goshawk,Micronisus gabar,Kruger Kgalagadi
-Birds,Pale Chanting Goshawk,Melierax canorus,Kgalagadi
-Birds,Dark Chanting Goshawk,Melierax metabates,Kruger
-Birds,African Goshawk,Accipiter tachiro,Kruger
-Birds,Shikra,Accipiter badius,Kruger Kgalagadi
-Birds,Little Sparrowhawk,Accipiter minullus,Kruger Kgalagadi
-Birds,Black Sparrowhawk,Accipiter melanoleucus,Kruger
-Birds,African Marsh Harrier,Circus ranivorus,Kruger
-Birds,Western Osprey,Pandion haliaetus,Kruger
-Birds,White-backed Vulture,Gyps africanus,Kruger Kgalagadi
-Birds,Cape Vulture,Gyps coprotheres,Kruger Kgalagadi
-Birds,Lappet-faced Vulture,Torgos tracheliotos,Kruger Kgalagadi
-Birds,White-headed Vulture,Trigonoceps occipitalis,Kruger Kgalagadi
-Birds,Hooded Vulture,Necrosyrtes monachus,Kruger
-Birds,Bearded Vulture,Gypaetus barbatus,Other
-Birds,Lanner Falcon,Falco biarmicus,Kruger Kgalagadi
-Birds,Peregrine Falcon,Falco peregrinus,Kruger Kgalagadi
-Birds,Amur Falcon,Falco amurensis,Kruger Kgalagadi
-Birds,Rock Kestrel,Falco rupicolus,Kruger Kgalagadi
-Birds,Greater Kestrel,Falco rupicoloides,Kgalagadi
-Birds,Lesser Kestrel,Falco naumanni,Kruger Kgalagadi
-Birds,Red-necked Falcon,Falco chicquera,Kgalagadi
-Birds,Pygmy Falcon,Polihierax semitorquatus,Kgalagadi
-Birds,Helmeted Guineafowl,Numida meleagris,Kruger Kgalagadi
-Birds,Crested Guineafowl,Guttera pucherani,Kruger
-Birds,Swainson's Spurfowl,Pternistis swainsonii,Kruger Kgalagadi
-Birds,Natal Spurfowl,Pternistis natalensis,Kruger
-Birds,Red-billed Spurfowl,Pternistis adspersus,Kgalagadi
-Birds,Crested Francolin,Ortygornis sephaena,Kruger
-Birds,Coqui Francolin,Campocolinus coqui,Kruger
-Birds,Egyptian Goose,Alopochen aegyptiaca,Kruger Kgalagadi
-Birds,Spur-winged Goose,Plectropterus gambensis,Kruger
-Birds,Knob-billed Duck,Sarkidiornis melanotos,Kruger
-Birds,White-faced Whistling Duck,Dendrocygna viduata,Kruger
-Birds,Yellow-billed Duck,Anas undulata,Kruger
-Birds,Red-billed Teal,Anas erythrorhyncha,Kruger Kgalagadi
-Birds,Cape Teal,Anas capensis,Kgalagadi
-Birds,African Black Duck,Anas sparsa,Kruger
-Birds,South African Shelduck,Tadorna cana,Kgalagadi
-Birds,Hottentot Teal,Spatula hottentota,Kruger
-Birds,Little Grebe,Tachybaptus ruficollis,Kruger Kgalagadi
-Birds,Reed Cormorant,Microcarbo africanus,Kruger
-Birds,White-breasted Cormorant,Phalacrocorax lucidus,Kruger
-Birds,Cape Cormorant,Phalacrocorax capensis,Other
-Birds,African Darter,Anhinga rufa,Kruger
-Birds,Great White Pelican,Pelecanus onocrotalus,Kruger
-Birds,Pink-backed Pelican,Pelecanus rufescens,Kruger
-Birds,Goliath Heron,Ardea goliath,Kruger
-Birds,Grey Heron,Ardea cinerea,Kruger Kgalagadi
-Birds,Black-headed Heron,Ardea melanocephala,Kruger Kgalagadi
-Birds,Purple Heron,Ardea purpurea,Kruger
-Birds,Great Egret,Ardea alba,Kruger
-Birds,Intermediate Egret,Ardea intermedia,Kruger
-Birds,Little Egret,Egretta garzetta,Kruger
-Birds,Western Cattle Egret,Bubulcus ibis,Kruger Kgalagadi
-Birds,Black Heron,Egretta ardesiaca,Kruger
-Birds,Squacco Heron,Ardeola ralloides,Kruger
-Birds,Striated Heron,Butorides striata,Kruger
-Birds,Black-crowned Night Heron,Nycticorax nycticorax,Kruger
-Birds,Hamerkop,Scopus umbretta,Kruger Kgalagadi
-Birds,Yellow-billed Stork,Mycteria ibis,Kruger
-Birds,Saddle-billed Stork,Ephippiorhynchus senegalensis,Kruger
-Birds,Marabou Stork,Leptoptilos crumenifer,Kruger Kgalagadi
-Birds,White Stork,Ciconia ciconia,Kruger Kgalagadi
-Birds,Black Stork,Ciconia nigra,Kruger
-Birds,Woolly-necked Stork,Ciconia microscelis,Kruger
-Birds,Abdim's Stork,Ciconia abdimii,Kruger Kgalagadi
-Birds,African Openbill,Anastomus lamelligerus,Kruger
-Birds,African Sacred Ibis,Threskiornis aethiopicus,Kruger Kgalagadi
-Birds,Hadada Ibis,Bostrychia hagedash,Kruger Kgalagadi
-Birds,Glossy Ibis,Plegadis falcinellus,Kruger
-Birds,Southern Bald Ibis,Geronticus calvus,Other
-Birds,African Spoonbill,Platalea alba,Kruger
-Birds,Greater Flamingo,Phoenicopterus roseus,Other
-Birds,Lesser Flamingo,Phoeniconaias minor,Other
-Birds,Grey Crowned Crane,Balearica regulorum,Kruger
-Birds,Blue Crane,Grus paradisea,Other
-Birds,Wattled Crane,Grus carunculata,Other
-Birds,African Jacana,Actophilornis africanus,Kruger
-Birds,Red-knobbed Coot,Fulica cristata,Kruger
-Birds,Common Moorhen,Gallinula chloropus,Kruger
-Birds,African Swamphen,Porphyrio madagascariensis,Kruger
-Birds,Black Crake,Zapornia flavirostra,Kruger
-Birds,Blacksmith Lapwing,Vanellus armatus,Kruger Kgalagadi
-Birds,Crowned Lapwing,Vanellus coronatus,Kruger Kgalagadi
-Birds,African Wattled Lapwing,Vanellus senegallus,Kruger
-Birds,White-crowned Lapwing,Vanellus albiceps,Kruger
-Birds,Three-banded Plover,Charadrius tricollaris,Kruger Kgalagadi
-Birds,Kittlitz's Plover,Charadrius pecuarius,Kruger Kgalagadi
-Birds,Water Thick-knee,Burhinus vermiculatus,Kruger
-Birds,Spotted Thick-knee,Burhinus capensis,Kruger Kgalagadi
-Birds,Black-winged Stilt,Himantopus himantopus,Kruger Kgalagadi
-Birds,Pied Avocet,Recurvirostra avosetta,Other
-Birds,Common Sandpiper,Actitis hypoleucos,Kruger
-Birds,Wood Sandpiper,Tringa glareola,Kruger Kgalagadi
-Birds,Common Greenshank,Tringa nebularia,Kruger
-Birds,Ruff,Calidris pugnax,Kruger Kgalagadi
-Birds,Double-banded Courser,Rhinoptilus africanus,Kgalagadi
-Birds,Temminck's Courser,Cursorius temminckii,Kruger Kgalagadi
-Birds,Grey-headed Gull,Chroicocephalus cirrocephalus,Kruger
-Birds,Kelp Gull,Larus dominicanus,Other
-Birds,Caspian Tern,Hydroprogne caspia,Other
-Birds,Swift Tern,Thalasseus bergii,Other
-Birds,Whiskered Tern,Chlidonias hybrida,Kruger
-Birds,African Penguin,Spheniscus demersus,Other
-Birds,Cape Gannet,Morus capensis,Other
-Birds,Fork-tailed Drongo,Dicrurus adsimilis,Kruger Kgalagadi
-Birds,Magpie Shrike,Urolestes melanoleucus,Kruger Kgalagadi
-Birds,Southern Fiscal,Lanius collaris,Kruger Kgalagadi
-Birds,Red-backed Shrike,Lanius collurio,Kruger Kgalagadi
-Birds,Lesser Grey Shrike,Lanius minor,Kruger Kgalagadi
-Birds,White-crested Helmetshrike,Prionops plumatus,Kruger
-Birds,Southern White-crowned Shrike,Eurocephalus anguitimens,Kruger
-Birds,Brubru,Nilaus afer,Kruger Kgalagadi
-Birds,Black-backed Puffback,Dryoscopus cubla,Kruger
-Birds,Crimson-breasted Shrike,Laniarius atrococcineus,Kruger Kgalagadi
-Birds,Southern Boubou,Laniarius ferrugineus,Kruger
-Birds,Tropical Boubou,Laniarius major,Kruger
-Birds,Bokmakierie,Telophorus zeylonus,Kgalagadi
-Birds,Orange-breasted Bushshrike,Chlorophoneus sulfureopectus,Kruger
-Birds,Grey-headed Bushshrike,Malaconotus blanchoti,Kruger
-Birds,Brown-crowned Tchagra,Tchagra australis,Kruger Kgalagadi
-Birds,Black-crowned Tchagra,Tchagra senegalus,Kruger
-Birds,Chinspot Batis,Batis molitor,Kruger
-Birds,Pririt Batis,Batis pririt,Kgalagadi
-Birds,African Paradise Flycatcher,Terpsiphone viridis,Kruger
-Birds,Southern Black Flycatcher,Melaenornis pammelaina,Kruger
-Birds,Marico Flycatcher,Melaenornis mariquensis,Kruger Kgalagadi
-Birds,Spotted Flycatcher,Muscicapa striata,Kruger
-Birds,Black-headed Oriole,Oriolus larvatus,Kruger
-Birds,Eurasian Golden Oriole,Oriolus oriolus,Kruger
-Birds,Pied Crow,Corvus albus,Kruger Kgalagadi
-Birds,Cape Crow,Corvus capensis,Kgalagadi
-Birds,White-necked Raven,Corvus albicollis,Other
-Birds,Cape Glossy Starling,Lamprotornis nitens,Kruger Kgalagadi
-Birds,Greater Blue-eared Starling,Lamprotornis chalybaeus,Kruger
-Birds,Burchell's Starling,Lamprotornis australis,Kruger
-Birds,Meves's Starling,Lamprotornis mevesii,Kruger
-Birds,Violet-backed Starling,Cinnyricinclus leucogaster,Kruger
-Birds,Wattled Starling,Creatophora cinerea,Kruger Kgalagadi
-Birds,Red-winged Starling,Onychognathus morio,Kruger
-Birds,Pale-winged Starling,Onychognathus nabouroup,Kgalagadi
-Birds,Common Myna,Acridotheres tristis,Other
-Birds,Red-billed Oxpecker,Buphagus erythrorynchus,Kruger
-Birds,Yellow-billed Oxpecker,Buphagus africanus,Kruger
-Birds,Arrow-marked Babbler,Turdoides jardineii,Kruger
-Birds,Southern Pied Babbler,Turdoides bicolor,Kgalagadi
-Birds,Dark-capped Bulbul,Pycnonotus tricolor,Kruger
-Birds,African Red-eyed Bulbul,Pycnonotus nigricans,Kgalagadi
-Birds,Cape Bulbul,Pycnonotus capensis,Other
-Birds,Sombre Greenbul,Andropadus importunus,Kruger
-Birds,Kurrichane Thrush,Turdus libonyana,Kruger
-Birds,Olive Thrush,Turdus olivaceus,Other
-Birds,Groundscraper Thrush,Turdus litsitsirupa,Kruger
-Birds,Cape Robin-Chat,Cossypha caffra,Other
-Birds,White-browed Robin-Chat,Cossypha heuglini,Kruger
-Birds,Red-capped Robin-Chat,Cossypha natalensis,Kruger
-Birds,White-browed Scrub Robin,Cercotrichas leucophrys,Kruger Kgalagadi
-Birds,Kalahari Scrub Robin,Cercotrichas paena,Kgalagadi
-Birds,Familiar Chat,Oenanthe familiaris,Kruger Kgalagadi
-Birds,Capped Wheatear,Oenanthe pileata,Kruger Kgalagadi
-Birds,Mountain Wheatear,Myrmecocichla monticola,Kgalagadi
-Birds,Ant-eating Chat,Myrmecocichla formicivora,Kgalagadi
-Birds,African Stonechat,Saxicola torquatus,Kruger
-Birds,Mocking Cliff Chat,Thamnolaea cinnamomeiventris,Kruger
-Birds,Rattling Cisticola,Cisticola chiniana,Kruger
-Birds,Zitting Cisticola,Cisticola juncidis,Kruger Kgalagadi
-Birds,Tawny-flanked Prinia,Prinia subflava,Kruger
-Birds,Black-chested Prinia,Prinia flavicans,Kgalagadi
-Birds,Yellow-breasted Apalis,Apalis flavida,Kruger
-Birds,Long-billed Crombec,Sylvietta rufescens,Kruger Kgalagadi
-Birds,Green-backed Camaroptera,Camaroptera brachyura,Kruger
-Birds,Cape White-eye,Zosterops virens,Kruger
-Birds,Ashy Tit,Melaniparus cinerascens,Kgalagadi
-Birds,Southern Black Tit,Melaniparus niger,Kruger
-Birds,Cape Penduline Tit,Anthoscopus minutus,Kgalagadi
-Birds,Barn Swallow,Hirundo rustica,Kruger Kgalagadi
-Birds,White-throated Swallow,Hirundo albigularis,Kruger
-Birds,Wire-tailed Swallow,Hirundo smithii,Kruger
-Birds,Lesser Striped Swallow,Cecropis abyssinica,Kruger
-Birds,Greater Striped Swallow,Cecropis cucullata,Kruger Kgalagadi
-Birds,Red-breasted Swallow,Cecropis semirufa,Kruger
-Birds,Rock Martin,Ptyonoprogne fuligula,Kruger Kgalagadi
-Birds,Little Swift,Apus affinis,Kruger Kgalagadi
-Birds,White-rumped Swift,Apus caffer,Kruger Kgalagadi
-Birds,African Palm Swift,Cypsiurus parvus,Kruger Kgalagadi
-Birds,Rufous-naped Lark,Mirafra africana,Kruger
-Birds,Sabota Lark,Calendulauda sabota,Kruger Kgalagadi
-Birds,Fawn-coloured Lark,Calendulauda africanoides,Kgalagadi
-Birds,Spike-heeled Lark,Chersomanes albofasciata,Kgalagadi
-Birds,Chestnut-backed Sparrow-Lark,Eremopterix leucotis,Kruger Kgalagadi
-Birds,Grey-backed Sparrow-Lark,Eremopterix verticalis,Kgalagadi
-Birds,Cape Wagtail,Motacilla capensis,Kruger Kgalagadi
-Birds,African Pied Wagtail,Motacilla aguimp,Kruger
-Birds,Cape Longclaw,Macronyx capensis,Other
-Birds,Yellow-throated Longclaw,Macronyx croceus,Kruger
-Birds,African Pipit,Anthus cinnamomeus,Kruger Kgalagadi
-Birds,White-bellied Sunbird,Cinnyris talatala,Kruger
-Birds,Marico Sunbird,Cinnyris mariquensis,Kruger Kgalagadi
-Birds,Scarlet-chested Sunbird,Chalcomitra senegalensis,Kruger
-Birds,Amethyst Sunbird,Chalcomitra amethystina,Kruger
-Birds,Collared Sunbird,Hedydipna collaris,Kruger
-Birds,Malachite Sunbird,Nectarinia famosa,Other
-Birds,Southern Double-collared Sunbird,Cinnyris chalybeus,Other
-Birds,Greater Double-collared Sunbird,Cinnyris afer,Other
-Birds,Orange-breasted Sunbird,Anthobaphes violacea,Other
-Birds,Dusky Sunbird,Cinnyris fuscus,Other
-Birds,Cape Sugarbird,Promerops cafer,Other
-Birds,House Sparrow,Passer domesticus,Kruger Kgalagadi
-Birds,Cape Sparrow,Passer melanurus,Kgalagadi
-Birds,Southern Grey-headed Sparrow,Passer diffusus,Kruger Kgalagadi
-Birds,Yellow-throated Bush Sparrow,Gymnoris superciliaris,Kruger
-Birds,White-browed Sparrow-Weaver,Plocepasser mahali,Kruger Kgalagadi
-Birds,Sociable Weaver,Philetairus socius,Kgalagadi
-Birds,Red-billed Buffalo Weaver,Bubalornis niger,Kruger
-Birds,Southern Masked Weaver,Ploceus velatus,Kruger Kgalagadi
-Birds,Village Weaver,Ploceus cucullatus,Kruger
-Birds,Lesser Masked Weaver,Ploceus intermedius,Kruger
-Birds,Cape Weaver,Ploceus capensis,Other
-Birds,Spectacled Weaver,Ploceus ocularis,Kruger
-Birds,Thick-billed Weaver,Amblyospiza albifrons,Kruger
-Birds,Scaly-feathered Finch,Sporopipes squamifrons,Kgalagadi
-Birds,Red-billed Quelea,Quelea quelea,Kruger Kgalagadi
-Birds,Southern Red Bishop,Euplectes orix,Kruger
-Birds,Yellow Bishop,Euplectes capensis,Other
-Birds,White-winged Widowbird,Euplectes albonotatus,Kruger
-Birds,Long-tailed Widowbird,Euplectes progne,Other
-Birds,Fan-tailed Widowbird,Euplectes axillaris,Kruger
-Birds,Pin-tailed Whydah,Vidua macroura,Kruger
-Birds,Shaft-tailed Whydah,Vidua regia,Kruger Kgalagadi
-Birds,Long-tailed Paradise Whydah,Vidua paradisaea,Kruger
-Birds,Village Indigobird,Vidua chalybeata,Kruger
-Birds,Blue Waxbill,Uraeginthus angolensis,Kruger
-Birds,Violet-eared Waxbill,Granatina granatina,Kgalagadi
-Birds,Common Waxbill,Estrilda astrild,Kruger
-Birds,Green-winged Pytilia,Pytilia melba,Kruger
-Birds,Red-billed Firefinch,Lagonosticta senegala,Kruger
-Birds,Jameson's Firefinch,Lagonosticta rhodopareia,Kruger
-Birds,Bronze Mannikin,Spermestes cucullata,Kruger
-Birds,Cut-throat Finch,Amadina fasciata,Kruger
-Birds,Red-headed Finch,Amadina erythrocephala,Kgalagadi
-Birds,Yellow-fronted Canary,Crithagra mozambica,Kruger
-Birds,Black-throated Canary,Crithagra atrogularis,Kruger Kgalagadi
-Birds,Yellow Canary,Crithagra flaviventris,Kgalagadi
-Birds,Brimstone Canary,Crithagra sulphurata,Kruger
-Birds,Cape Canary,Serinus canicollis,Other
-Birds,Golden-breasted Bunting,Emberiza flaviventris,Kruger Kgalagadi
-Birds,Cinnamon-breasted Bunting,Emberiza tahapisi,Kruger
-Birds,Lark-like Bunting,Emberiza impetuani,Kgalagadi
-Birds,Cape Bunting,Emberiza capensis,Other
-Reptiles,Nile Crocodile,Crocodylus niloticus,Kruger
-Reptiles,Water Monitor,Varanus niloticus,Kruger
-Reptiles,Rock Monitor,Varanus albigularis,Kruger Kgalagadi
-Reptiles,Leopard Tortoise,Stigmochelys pardalis,Kruger Kgalagadi
-Reptiles,Marsh Terrapin,Pelomedusa subrufa,Kruger Kgalagadi
-Reptiles,Serrated Hinged Terrapin,Pelusios sinuatus,Kruger
-Reptiles,Flap-necked Chameleon,Chamaeleo dilepis,Kruger
-Reptiles,Tree Agama,Acanthocercus atricollis,Kruger
-Reptiles,Southern Rock Agama,Agama atra,Other
-Reptiles,Rainbow Skink,Trachylepis margaritifera,Kruger
-Reptiles,Striped Skink,Trachylepis striata,Kruger Kgalagadi
-Reptiles,African Rock Python,Python natalensis,Kruger
-Reptiles,Black Mamba,Dendroaspis polylepis,Kruger
-Reptiles,Puff Adder,Bitis arietans,Kruger Kgalagadi
-Reptiles,Boomslang,Dispholidus typus,Kruger Kgalagadi
-Reptiles,Mozambique Spitting Cobra,Naja mossambica,Kruger
-Reptiles,Cape Cobra,Naja nivea,Kgalagadi
-Reptiles,Snouted Cobra,Naja annulifera,Kruger Kgalagadi
-Frogs,Foam Nest Frog,Chiromantis xerampelina,Kruger
-Frogs,Guttural Toad,Sclerophrys gutturalis,Kruger Kgalagadi
-Insects and Spiders,Butterfly,Lepidoptera,Kruger Kgalagadi
-Insects and Spiders,Dung Beetle,Scarabaeinae,Kruger Kgalagadi
-Insects and Spiders,Dragonfly,Odonata,Kruger Kgalagadi
-Insects and Spiders,Spider,Araneae,Kruger Kgalagadi
+group,common_name,afrikaans_name,scientific_name,regions
+Mammals,Leopard,Luiperd,Panthera pardus,Kruger Kgalagadi
+Mammals,Lion,Leeu,Panthera leo,Kruger Kgalagadi
+Mammals,Cheetah,Jagluiperd,Acinonyx jubatus,Kruger Kgalagadi
+Mammals,Caracal,Rooikat,Caracal caracal,Kruger Kgalagadi
+Mammals,Serval,Tierboskat,Leptailurus serval,Kruger
+Mammals,African Wildcat,Vaalboskat,Felis lybica,Kruger Kgalagadi
+Mammals,Black-footed Cat,Swartpootkat,Felis nigripes,Kgalagadi
+Mammals,Spotted Hyena,Gevlekte Hiëna,Crocuta crocuta,Kruger Kgalagadi
+Mammals,Brown Hyena,Strandjut,Parahyaena brunnea,Kruger Kgalagadi
+Mammals,Aardwolf,Maanhaarjakkals,Proteles cristatus,Kruger Kgalagadi
+Mammals,African Wild Dog,Wildehond,Lycaon pictus,Kruger Kgalagadi
+Mammals,Black-backed Jackal,Rooijakkals,Canis mesomelas,Kruger Kgalagadi
+Mammals,Side-striped Jackal,Witkwasjakkals,Canis adustus,Kruger
+Mammals,Bat-eared Fox,Bakoorjakkals,Otocyon megalotis,Kgalagadi
+Mammals,Cape Fox,Silwerjakkals,Vulpes chama,Kgalagadi
+Mammals,Honey Badger,Ratel,Mellivora capensis,Kruger Kgalagadi
+Mammals,African Civet,Siwet,Civettictis civetta,Kruger
+Mammals,Large-spotted Genet,Rooikolmuskejaatkat,Genetta maculata,Kruger
+Mammals,Small-spotted Genet,Kleinkolmuskejaatkat,Genetta genetta,Kruger Kgalagadi
+Mammals,Meerkat,Stokstertmeerkat,Suricata suricatta,Kgalagadi
+Mammals,Banded Mongoose,Gebande Muishond,Mungos mungo,Kruger Kgalagadi
+Mammals,Dwarf Mongoose,Dwergmuishond,Helogale parvula,Kruger
+Mammals,Slender Mongoose,Swartkwasmuishond,Herpestes sanguineus,Kruger Kgalagadi
+Mammals,Yellow Mongoose,Witkwasmuishond,Cynictis penicillata,Kgalagadi
+Mammals,Water Mongoose,Kommetjiegatmuishond,Atilax paludinosus,Kruger
+Mammals,White-tailed Mongoose,Witstertmuishond,Ichneumia albicauda,Kruger
+Mammals,Cape Grey Mongoose,Klein Grysmuishond,Herpestes pulverulentus,Other
+Mammals,Striped Polecat,Stinkmuishond,Ictonyx striatus,Kruger Kgalagadi
+Mammals,Cape Clawless Otter,Groototter,Aonyx capensis,Kruger
+Mammals,Spotted-necked Otter,Kleinotter,Hydrictis maculicollis,Other
+Mammals,African Elephant,Olifant,Loxodonta africana,Kruger
+Mammals,White Rhinoceros,Witrenoster,Ceratotherium simum,Kruger
+Mammals,Black Rhinoceros,Swartrenoster,Diceros bicornis,Kruger
+Mammals,Hippopotamus,Seekoei,Hippopotamus amphibius,Kruger
+Mammals,Giraffe,Kameelperd,Giraffa camelopardalis,Kruger Kgalagadi
+Mammals,Plains Zebra,Bontsebra,Equus quagga,Kruger
+Mammals,Mountain Zebra,Bergsebra,Equus zebra,Other
+Mammals,African Buffalo,Buffel,Syncerus caffer,Kruger
+Mammals,Common Warthog,Vlakvark,Phacochoerus africanus,Kruger Kgalagadi
+Mammals,Bushpig,Bosvark,Potamochoerus larvatus,Kruger
+Mammals,Impala,Rooibok,Aepyceros melampus,Kruger
+Mammals,Greater Kudu,Koedoe,Tragelaphus strepsiceros,Kruger Kgalagadi
+Mammals,Nyala,Njala,Tragelaphus angasii,Kruger
+Mammals,Bushbuck,Bosbok,Tragelaphus scriptus,Kruger
+Mammals,Common Eland,Eland,Taurotragus oryx,Kruger Kgalagadi
+Mammals,Sable Antelope,Swartwitpens,Hippotragus niger,Kruger
+Mammals,Roan Antelope,Bastergemsbok,Hippotragus equinus,Kruger
+Mammals,Gemsbok,Gemsbok,Oryx gazella,Kgalagadi
+Mammals,Blue Wildebeest,Blouwildebees,Connochaetes taurinus,Kruger Kgalagadi
+Mammals,Black Wildebeest,Swartwildebees,Connochaetes gnou,Other
+Mammals,Red Hartebeest,Rooihartbees,Alcelaphus caama,Kgalagadi
+Mammals,Tsessebe,Basterhartbees,Damaliscus lunatus,Kruger
+Mammals,Blesbok,Blesbok,Damaliscus pygargus,Other
+Mammals,Springbok,Springbok,Antidorcas marsupialis,Kgalagadi
+Mammals,Waterbuck,Waterbok,Kobus ellipsiprymnus,Kruger
+Mammals,Red Lechwe,Rooi-lechwe,Kobus leche,Other
+Mammals,Common Reedbuck,Rietbok,Redunca arundinum,Kruger
+Mammals,Mountain Reedbuck,Rooiribbok,Redunca fulvorufula,Kruger
+Mammals,Grey Rhebok,Vaalribbok,Pelea capreolus,Other
+Mammals,Klipspringer,Klipspringer,Oreotragus oreotragus,Kruger
+Mammals,Steenbok,Steenbok,Raphicerus campestris,Kruger Kgalagadi
+Mammals,Sharpe's Grysbok,Sharpe se Grysbok,Raphicerus sharpei,Kruger
+Mammals,Common Duiker,Gewone Duiker,Sylvicapra grimmia,Kruger Kgalagadi
+Mammals,Red Duiker,Rooiduiker,Cephalophus natalensis,Kruger
+Mammals,Blue Duiker,Blouduiker,Philantomba monticola,Other
+Mammals,Suni,Soenie,Neotragus moschatus,Kruger
+Mammals,Oribi,Oorbietjie,Ourebia ourebi,Other
+Mammals,Chacma Baboon,Kaapse Bobbejaan,Papio ursinus,Kruger Kgalagadi
+Mammals,Vervet Monkey,Blouaap,Chlorocebus pygerythrus,Kruger
+Mammals,Samango Monkey,Samango-aap,Cercopithecus albogularis,Kruger
+Mammals,Thick-tailed Bushbaby,Bosnagaap,Otolemur crassicaudatus,Kruger
+Mammals,Southern Lesser Galago,Nagapie,Galago moholi,Kruger
+Mammals,Rock Hyrax,Klipdassie,Procavia capensis,Kruger
+Mammals,Aardvark,Erdvark,Orycteropus afer,Kruger Kgalagadi
+Mammals,Ground Pangolin,Ietermagog,Smutsia temminckii,Kruger Kgalagadi
+Mammals,Cape Porcupine,Ystervark,Hystrix africaeaustralis,Kruger Kgalagadi
+Mammals,Scrub Hare,Kolhaas,Lepus saxatilis,Kruger Kgalagadi
+Mammals,Cape Hare,Vlakhaas,Lepus capensis,Kgalagadi
+Mammals,Springhare,Springhaas,Pedetes capensis,Kruger Kgalagadi
+Mammals,Tree Squirrel,Boomeekhoring,Paraxerus cepapi,Kruger
+Mammals,Cape Ground Squirrel,Waaierstertgrondeekhoring,Xerus inauris,Kgalagadi
+Mammals,Four-striped Grass Mouse,Streepmuis,Rhabdomys pumilio,Kgalagadi
+Mammals,Bat,Vlermuis,Chiroptera,Kruger Kgalagadi
+Mammals,Cape Fur Seal,Kaapse Pelsrob,Arctocephalus pusillus,Other
+Mammals,Southern Right Whale,Suidelike Noordkaper,Eubalaena australis,Other
+Mammals,Humpback Whale,Boggelrugwalvis,Megaptera novaeangliae,Other
+Mammals,Bottlenose Dolphin,Stompneusdolfyn,Tursiops aduncus,Other
+Birds,Common Ostrich,Volstruis,Struthio camelus,Kruger Kgalagadi
+Birds,Kori Bustard,Gompou,Ardeotis kori,Kruger Kgalagadi
+Birds,Ludwig's Bustard,Ludwigse Pou,Neotis ludwigii,Kgalagadi
+Birds,Northern Black Korhaan,Witvlerkkorhaan,Afrotis afraoides,Kgalagadi
+Birds,Red-crested Korhaan,Boskorhaan,Lophotis ruficrista,Kruger Kgalagadi
+Birds,Black-bellied Bustard,Langbeenkorhaan,Lissotis melanogaster,Kruger
+Birds,Secretarybird,Sekretarisvoël,Sagittarius serpentarius,Kruger Kgalagadi
+Birds,Southern Ground Hornbill,Bromvoël,Bucorvus leadbeateri,Kruger
+Birds,Southern Yellow-billed Hornbill,Geelbekneushoringvoël,Tockus leucomelas,Kruger Kgalagadi
+Birds,Southern Red-billed Hornbill,Rooibekneushoringvoël,Tockus rufirostris,Kruger
+Birds,African Grey Hornbill,Grysneushoringvoël,Lophoceros nasutus,Kruger Kgalagadi
+Birds,Crowned Hornbill,Gekroonde Neushoringvoël,Lophoceros alboterminatus,Kruger
+Birds,Trumpeter Hornbill,Gewone Boskraai,Bycanistes bucinator,Kruger
+Birds,Lilac-breasted Roller,Gewone Troupant,Coracias caudatus,Kruger Kgalagadi
+Birds,European Roller,Europese Troupant,Coracias garrulus,Kruger Kgalagadi
+Birds,Purple Roller,Groottroupant,Coracias naevius,Kruger Kgalagadi
+Birds,Broad-billed Roller,Geelbektroupant,Eurystomus glaucurus,Kruger
+Birds,African Hoopoe,Hoephoep,Upupa africana,Kruger Kgalagadi
+Birds,Green Wood Hoopoe,Rooibekkakelaar,Phoeniculus purpureus,Kruger
+Birds,Common Scimitarbill,Swartbekkakelaar,Rhinopomastus cyanomelas,Kruger Kgalagadi
+Birds,Grey Go-away-bird,Kwêvoël,Corythaixoides concolor,Kruger Kgalagadi
+Birds,Purple-crested Turaco,Bloukuifloerie,Gallirex porphyreolophus,Kruger
+Birds,Knysna Turaco,Knysnaloerie,Tauraco corythaix,Other
+Birds,Burchell's Coucal,Gewone Vleiloerie,Centropus burchellii,Kruger
+Birds,Diederik Cuckoo,Diederikkie,Chrysococcyx caprius,Kruger Kgalagadi
+Birds,Jacobin Cuckoo,Bontnuwejaarsvoël,Clamator jacobinus,Kruger Kgalagadi
+Birds,Speckled Mousebird,Gevlekte Muisvoël,Colius striatus,Kruger
+Birds,Red-faced Mousebird,Rooiwangmuisvoël,Urocolius indicus,Kruger Kgalagadi
+Birds,White-backed Mousebird,Witkruismuisvoël,Colius colius,Kgalagadi
+Birds,Brown-hooded Kingfisher,Bruinkopvisvanger,Halcyon albiventris,Kruger
+Birds,Woodland Kingfisher,Bosveldvisvanger,Halcyon senegalensis,Kruger
+Birds,Striped Kingfisher,Gestreepte Visvanger,Halcyon chelicuti,Kruger
+Birds,Pied Kingfisher,Bontvisvanger,Ceryle rudis,Kruger
+Birds,Giant Kingfisher,Reusevisvanger,Megaceryle maxima,Kruger
+Birds,Malachite Kingfisher,Kuifkopvisvanger,Corythornis cristatus,Kruger
+Birds,African Pygmy Kingfisher,Dwergvisvanger,Ispidina picta,Kruger
+Birds,Little Bee-eater,Kleinbyvreter,Merops pusillus,Kruger
+Birds,European Bee-eater,Europese Byvreter,Merops apiaster,Kruger Kgalagadi
+Birds,White-fronted Bee-eater,Rooikeelbyvreter,Merops bullockoides,Kruger
+Birds,Southern Carmine Bee-eater,Rooiborsbyvreter,Merops nubicoides,Kruger
+Birds,Swallow-tailed Bee-eater,Swaelstertbyvreter,Merops hirundineus,Kgalagadi
+Birds,Blue-cheeked Bee-eater,Blouwangbyvreter,Merops persicus,Kruger Kgalagadi
+Birds,Black-collared Barbet,Rooikophoutkapper,Lybius torquatus,Kruger
+Birds,Acacia Pied Barbet,Bonthoutkapper,Tricholaema leucomelas,Kruger Kgalagadi
+Birds,Crested Barbet,Kuifkophoutkapper,Trachyphonus vaillantii,Kruger
+Birds,Golden-tailed Woodpecker,Goudstertspeg,Campethera abingoni,Kruger Kgalagadi
+Birds,Bearded Woodpecker,Baardspeg,Chloropicus namaquus,Kruger Kgalagadi
+Birds,Cardinal Woodpecker,Kardinaalspeg,Dendropicos fuscescens,Kruger Kgalagadi
+Birds,Greater Honeyguide,Grootheuningwyser,Indicator indicator,Kruger
+Birds,Speckled Pigeon,Kransduif,Columba guinea,Kruger Kgalagadi
+Birds,Rock Dove,Tuinduif,Columba livia,Kruger Kgalagadi
+Birds,African Green Pigeon,Papegaaiduif,Treron calvus,Kruger
+Birds,Cape Turtle Dove,Gewone Tortelduif,Streptopelia capicola,Kruger Kgalagadi
+Birds,Red-eyed Dove,Grootringduif,Streptopelia semitorquata,Kruger
+Birds,Laughing Dove,Rooiborsduifie,Spilopelia senegalensis,Kruger Kgalagadi
+Birds,Namaqua Dove,Namakwaduifie,Oena capensis,Kruger Kgalagadi
+Birds,Emerald-spotted Wood Dove,Groenvlekduifie,Turtur chalcospilos,Kruger
+Birds,Namaqua Sandgrouse,Kelkiewyn,Pterocles namaqua,Kgalagadi
+Birds,Burchell's Sandgrouse,Gevlekte Sandpatrys,Pterocles burchelli,Kgalagadi
+Birds,Double-banded Sandgrouse,Dubbelbandsandpatrys,Pterocles bicinctus,Kruger Kgalagadi
+Birds,Brown-headed Parrot,Bruinkoppapegaai,Poicephalus cryptoxanthus,Kruger
+Birds,Meyer's Parrot,Bosveldpapegaai,Poicephalus meyeri,Kruger
+Birds,Rosy-faced Lovebird,Rooiwangparkiet,Agapornis roseicollis,Other
+Birds,Verreaux's Eagle-Owl,Reuse-ooruil,Bubo lacteus,Kruger Kgalagadi
+Birds,Spotted Eagle-Owl,Gevlekte Ooruil,Bubo africanus,Kruger Kgalagadi
+Birds,Cape Eagle-Owl,Kaapse Ooruil,Bubo capensis,Other
+Birds,Pel's Fishing Owl,Visuil,Scotopelia peli,Kruger
+Birds,Western Barn Owl,Nonnetjie-uil,Tyto alba,Kruger Kgalagadi
+Birds,Southern White-faced Owl,Witwanguil,Ptilopsis granti,Kruger Kgalagadi
+Birds,African Scops Owl,Skopsuil,Otus senegalensis,Kruger Kgalagadi
+Birds,Pearl-spotted Owlet,Witkoluil,Glaucidium perlatum,Kruger Kgalagadi
+Birds,African Barred Owlet,Gebande Uil,Glaucidium capense,Kruger
+Birds,Marsh Owl,Vlei-uil,Asio capensis,Kruger
+Birds,African Wood Owl,Bosuil,Strix woodfordii,Kruger
+Birds,Fiery-necked Nightjar,Afrikaanse Naguil,Caprimulgus pectoralis,Kruger
+Birds,Rufous-cheeked Nightjar,Rooiwangnaguil,Caprimulgus rufigena,Kruger Kgalagadi
+Birds,Martial Eagle,Breëkoparend,Polemaetus bellicosus,Kruger Kgalagadi
+Birds,Tawny Eagle,Roofarend,Aquila rapax,Kruger Kgalagadi
+Birds,Steppe Eagle,Steppe-arend,Aquila nipalensis,Kruger Kgalagadi
+Birds,Verreaux's Eagle,Witkruisarend,Aquila verreauxii,Kruger
+Birds,Wahlberg's Eagle,Bruinarend,Hieraaetus wahlbergi,Kruger Kgalagadi
+Birds,Booted Eagle,Dwergarend,Hieraaetus pennatus,Kruger Kgalagadi
+Birds,African Hawk-Eagle,Grootjagarend,Aquila spilogaster,Kruger
+Birds,Crowned Eagle,Kroonarend,Stephanoaetus coronatus,Kruger
+Birds,Bateleur,Berghaan,Terathopius ecaudatus,Kruger Kgalagadi
+Birds,Brown Snake Eagle,Bruinslangarend,Circaetus cinereus,Kruger Kgalagadi
+Birds,Black-chested Snake Eagle,Swartborsslangarend,Circaetus pectoralis,Kruger Kgalagadi
+Birds,African Fish Eagle,Visarend,Haliaeetus vocifer,Kruger
+Birds,Long-crested Eagle,Langkuifarend,Lophaetus occipitalis,Kruger
+Birds,Lesser Spotted Eagle,Gevlekte Arend,Clanga pomarina,Kruger
+Birds,Black-winged Kite,Blouvalk,Elanus caeruleus,Kruger Kgalagadi
+Birds,Yellow-billed Kite,Geelbekwou,Milvus aegyptius,Kruger Kgalagadi
+Birds,Black Kite,Swartwou,Milvus migrans,Kruger Kgalagadi
+Birds,Jackal Buzzard,Rooiborsjakkalsvoël,Buteo rufofuscus,Other
+Birds,Steppe Buzzard,Bruinjakkalsvoël,Buteo buteo,Kruger Kgalagadi
+Birds,Lizard Buzzard,Akkedisvalk,Kaupifalco monogrammicus,Kruger
+Birds,African Harrier-Hawk,Kaalwangvalk,Polyboroides typus,Kruger Kgalagadi
+Birds,Gabar Goshawk,Witkruissperwer,Micronisus gabar,Kruger Kgalagadi
+Birds,Pale Chanting Goshawk,Bleeksingvalk,Melierax canorus,Kgalagadi
+Birds,Dark Chanting Goshawk,Donkersingvalk,Melierax metabates,Kruger
+Birds,African Goshawk,Afrikaanse Sperwer,Accipiter tachiro,Kruger
+Birds,Shikra,Gebande Sperwer,Accipiter badius,Kruger Kgalagadi
+Birds,Little Sparrowhawk,Kleinsperwer,Accipiter minullus,Kruger Kgalagadi
+Birds,Black Sparrowhawk,Swartsperwer,Accipiter melanoleucus,Kruger
+Birds,African Marsh Harrier,Afrikaanse Vleivalk,Circus ranivorus,Kruger
+Birds,Western Osprey,Visvalk,Pandion haliaetus,Kruger
+Birds,White-backed Vulture,Witrugaasvoël,Gyps africanus,Kruger Kgalagadi
+Birds,Cape Vulture,Kransaasvoël,Gyps coprotheres,Kruger Kgalagadi
+Birds,Lappet-faced Vulture,Swartaasvoël,Torgos tracheliotos,Kruger Kgalagadi
+Birds,White-headed Vulture,Witkopaasvoël,Trigonoceps occipitalis,Kruger Kgalagadi
+Birds,Hooded Vulture,Monnikaasvoël,Necrosyrtes monachus,Kruger
+Birds,Bearded Vulture,Baardaasvoël,Gypaetus barbatus,Other
+Birds,Lanner Falcon,Edelvalk,Falco biarmicus,Kruger Kgalagadi
+Birds,Peregrine Falcon,Swerfvalk,Falco peregrinus,Kruger Kgalagadi
+Birds,Amur Falcon,Oostelike Rooipootvalk,Falco amurensis,Kruger Kgalagadi
+Birds,Rock Kestrel,Kransvalk,Falco rupicolus,Kruger Kgalagadi
+Birds,Greater Kestrel,Grootrooivalk,Falco rupicoloides,Kgalagadi
+Birds,Lesser Kestrel,Kleinrooivalk,Falco naumanni,Kruger Kgalagadi
+Birds,Red-necked Falcon,Rooinekvalk,Falco chicquera,Kgalagadi
+Birds,Pygmy Falcon,Dwergvalk,Polihierax semitorquatus,Kgalagadi
+Birds,Helmeted Guineafowl,Gewone Tarentaal,Numida meleagris,Kruger Kgalagadi
+Birds,Crested Guineafowl,Kuifkoptarentaal,Guttera pucherani,Kruger
+Birds,Swainson's Spurfowl,Bosveldfisant,Pternistis swainsonii,Kruger Kgalagadi
+Birds,Natal Spurfowl,Natalse Fisant,Pternistis natalensis,Kruger
+Birds,Red-billed Spurfowl,Rooibekfisant,Pternistis adspersus,Kgalagadi
+Birds,Crested Francolin,Bospatrys,Ortygornis sephaena,Kruger
+Birds,Coqui Francolin,Swempie,Campocolinus coqui,Kruger
+Birds,Egyptian Goose,Kolgans,Alopochen aegyptiaca,Kruger Kgalagadi
+Birds,Spur-winged Goose,Wildemakou,Plectropterus gambensis,Kruger
+Birds,Knob-billed Duck,Knobbeleend,Sarkidiornis melanotos,Kruger
+Birds,White-faced Whistling Duck,Nonnetjie-eend,Dendrocygna viduata,Kruger
+Birds,Yellow-billed Duck,Geelbekeend,Anas undulata,Kruger
+Birds,Red-billed Teal,Rooibekeend,Anas erythrorhyncha,Kruger Kgalagadi
+Birds,Cape Teal,Teeleend,Anas capensis,Kgalagadi
+Birds,African Black Duck,Swarteend,Anas sparsa,Kruger
+Birds,South African Shelduck,Kopereend,Tadorna cana,Kgalagadi
+Birds,Hottentot Teal,Gevlekte Eend,Spatula hottentota,Kruger
+Birds,Little Grebe,Kleindobbertjie,Tachybaptus ruficollis,Kruger Kgalagadi
+Birds,Reed Cormorant,Rietduiker,Microcarbo africanus,Kruger
+Birds,White-breasted Cormorant,Witborsduiker,Phalacrocorax lucidus,Kruger
+Birds,Cape Cormorant,Trekduiker,Phalacrocorax capensis,Other
+Birds,African Darter,Slanghalsvoël,Anhinga rufa,Kruger
+Birds,Great White Pelican,Witpelikaan,Pelecanus onocrotalus,Kruger
+Birds,Pink-backed Pelican,Kleinpelikaan,Pelecanus rufescens,Kruger
+Birds,Goliath Heron,Reusereier,Ardea goliath,Kruger
+Birds,Grey Heron,Bloureier,Ardea cinerea,Kruger Kgalagadi
+Birds,Black-headed Heron,Swartkopreier,Ardea melanocephala,Kruger Kgalagadi
+Birds,Purple Heron,Rooireier,Ardea purpurea,Kruger
+Birds,Great Egret,Grootwitreier,Ardea alba,Kruger
+Birds,Intermediate Egret,Geelbekwitreier,Ardea intermedia,Kruger
+Birds,Little Egret,Kleinwitreier,Egretta garzetta,Kruger
+Birds,Western Cattle Egret,Veereier,Bubulcus ibis,Kruger Kgalagadi
+Birds,Black Heron,Swartreier,Egretta ardesiaca,Kruger
+Birds,Squacco Heron,Ralreier,Ardeola ralloides,Kruger
+Birds,Striated Heron,Groenrugreier,Butorides striata,Kruger
+Birds,Black-crowned Night Heron,Gewone Nagreier,Nycticorax nycticorax,Kruger
+Birds,Hamerkop,Hamerkop,Scopus umbretta,Kruger Kgalagadi
+Birds,Yellow-billed Stork,Nimmersat,Mycteria ibis,Kruger
+Birds,Saddle-billed Stork,Saalbekooievaar,Ephippiorhynchus senegalensis,Kruger
+Birds,Marabou Stork,Maraboe,Leptoptilos crumenifer,Kruger Kgalagadi
+Birds,White Stork,Witooievaar,Ciconia ciconia,Kruger Kgalagadi
+Birds,Black Stork,Grootswartooievaar,Ciconia nigra,Kruger
+Birds,Woolly-necked Stork,Wolnekooievaar,Ciconia microscelis,Kruger
+Birds,Abdim's Stork,Kleinswartooievaar,Ciconia abdimii,Kruger Kgalagadi
+Birds,African Openbill,Oopbekooievaar,Anastomus lamelligerus,Kruger
+Birds,African Sacred Ibis,Skoorsteenveër,Threskiornis aethiopicus,Kruger Kgalagadi
+Birds,Hadada Ibis,Hadeda,Bostrychia hagedash,Kruger Kgalagadi
+Birds,Glossy Ibis,Glansibis,Plegadis falcinellus,Kruger
+Birds,Southern Bald Ibis,Kalkoenibis,Geronticus calvus,Other
+Birds,African Spoonbill,Lepelaar,Platalea alba,Kruger
+Birds,Greater Flamingo,Grootflamink,Phoenicopterus roseus,Other
+Birds,Lesser Flamingo,Kleinflamink,Phoeniconaias minor,Other
+Birds,Grey Crowned Crane,Mahem,Balearica regulorum,Kruger
+Birds,Blue Crane,Bloukraanvoël,Grus paradisea,Other
+Birds,Wattled Crane,Lelkraanvoël,Grus carunculata,Other
+Birds,African Jacana,Grootlangtoon,Actophilornis africanus,Kruger
+Birds,Red-knobbed Coot,Bleshoender,Fulica cristata,Kruger
+Birds,Common Moorhen,Grootwaterhoender,Gallinula chloropus,Kruger
+Birds,African Swamphen,Grootkoningriethaan,Porphyrio madagascariensis,Kruger
+Birds,Black Crake,Swartriethaan,Zapornia flavirostra,Kruger
+Birds,Blacksmith Lapwing,Bontkiewiet,Vanellus armatus,Kruger Kgalagadi
+Birds,Crowned Lapwing,Kroonkiewiet,Vanellus coronatus,Kruger Kgalagadi
+Birds,African Wattled Lapwing,Lelkiewiet,Vanellus senegallus,Kruger
+Birds,White-crowned Lapwing,Witkopkiewiet,Vanellus albiceps,Kruger
+Birds,Three-banded Plover,Driebandstrandkiewiet,Charadrius tricollaris,Kruger Kgalagadi
+Birds,Kittlitz's Plover,Geelborsstrandkiewiet,Charadrius pecuarius,Kruger Kgalagadi
+Birds,Water Thick-knee,Waterdikkop,Burhinus vermiculatus,Kruger
+Birds,Spotted Thick-knee,Gewone Dikkop,Burhinus capensis,Kruger Kgalagadi
+Birds,Black-winged Stilt,Rooipootelsie,Himantopus himantopus,Kruger Kgalagadi
+Birds,Pied Avocet,Bontelsie,Recurvirostra avosetta,Other
+Birds,Common Sandpiper,Gewone Ruiter,Actitis hypoleucos,Kruger
+Birds,Wood Sandpiper,Bosruiter,Tringa glareola,Kruger Kgalagadi
+Birds,Common Greenshank,Groenpootruiter,Tringa nebularia,Kruger
+Birds,Ruff,Kemphaan,Calidris pugnax,Kruger Kgalagadi
+Birds,Double-banded Courser,Dubbelbanddrawwertjie,Rhinoptilus africanus,Kgalagadi
+Birds,Temminck's Courser,Trekdrawwertjie,Cursorius temminckii,Kruger Kgalagadi
+Birds,Grey-headed Gull,Gryskopmeeu,Chroicocephalus cirrocephalus,Kruger
+Birds,Kelp Gull,Kelpmeeu,Larus dominicanus,Other
+Birds,Caspian Tern,Reusesterretjie,Hydroprogne caspia,Other
+Birds,Swift Tern,Geelbeksterretjie,Thalasseus bergii,Other
+Birds,Whiskered Tern,Witbaardsterretjie,Chlidonias hybrida,Kruger
+Birds,African Penguin,Brilpikkewyn,Spheniscus demersus,Other
+Birds,Cape Gannet,Witmalgas,Morus capensis,Other
+Birds,Fork-tailed Drongo,Mikstertbyvanger,Dicrurus adsimilis,Kruger Kgalagadi
+Birds,Magpie Shrike,Langstertlaksman,Urolestes melanoleucus,Kruger Kgalagadi
+Birds,Southern Fiscal,Fiskaallaksman,Lanius collaris,Kruger Kgalagadi
+Birds,Red-backed Shrike,Rooiruglaksman,Lanius collurio,Kruger Kgalagadi
+Birds,Lesser Grey Shrike,Gryslaksman,Lanius minor,Kruger Kgalagadi
+Birds,White-crested Helmetshrike,Withelmlaksman,Prionops plumatus,Kruger
+Birds,Southern White-crowned Shrike,Kremetartlaksman,Eurocephalus anguitimens,Kruger
+Birds,Brubru,Bontroklaksman,Nilaus afer,Kruger Kgalagadi
+Birds,Black-backed Puffback,Sneeubal,Dryoscopus cubla,Kruger
+Birds,Crimson-breasted Shrike,Rooiborslaksman,Laniarius atrococcineus,Kruger Kgalagadi
+Birds,Southern Boubou,Suidelike Waterfiskaal,Laniarius ferrugineus,Kruger
+Birds,Tropical Boubou,Tropiese Waterfiskaal,Laniarius major,Kruger
+Birds,Bokmakierie,Bokmakierie,Telophorus zeylonus,Kgalagadi
+Birds,Orange-breasted Bushshrike,Oranjeborsboslaksman,Chlorophoneus sulfureopectus,Kruger
+Birds,Grey-headed Bushshrike,Spookvoël,Malaconotus blanchoti,Kruger
+Birds,Brown-crowned Tchagra,Rooivlerktjagra,Tchagra australis,Kruger Kgalagadi
+Birds,Black-crowned Tchagra,Swartkroontjagra,Tchagra senegalus,Kruger
+Birds,Chinspot Batis,Witliesbosbontrokkie,Batis molitor,Kruger
+Birds,Pririt Batis,Priritbosbontrokkie,Batis pririt,Kgalagadi
+Birds,African Paradise Flycatcher,Paradysvlieëvanger,Terpsiphone viridis,Kruger
+Birds,Southern Black Flycatcher,Swartvlieëvanger,Melaenornis pammelaina,Kruger
+Birds,Marico Flycatcher,Maricovlieëvanger,Melaenornis mariquensis,Kruger Kgalagadi
+Birds,Spotted Flycatcher,Europese Vlieëvanger,Muscicapa striata,Kruger
+Birds,Black-headed Oriole,Swartkopwielewaal,Oriolus larvatus,Kruger
+Birds,Eurasian Golden Oriole,Europese Wielewaal,Oriolus oriolus,Kruger
+Birds,Pied Crow,Witborskraai,Corvus albus,Kruger Kgalagadi
+Birds,Cape Crow,Swartkraai,Corvus capensis,Kgalagadi
+Birds,White-necked Raven,Withalskraai,Corvus albicollis,Other
+Birds,Cape Glossy Starling,Kleinglansspreeu,Lamprotornis nitens,Kruger Kgalagadi
+Birds,Greater Blue-eared Starling,Groot-blouoorglansspreeu,Lamprotornis chalybaeus,Kruger
+Birds,Burchell's Starling,Grootglansspreeu,Lamprotornis australis,Kruger
+Birds,Meves's Starling,Langstertglansspreeu,Lamprotornis mevesii,Kruger
+Birds,Violet-backed Starling,Witborsspreeu,Cinnyricinclus leucogaster,Kruger
+Birds,Wattled Starling,Lelspreeu,Creatophora cinerea,Kruger Kgalagadi
+Birds,Red-winged Starling,Rooivlerkspreeu,Onychognathus morio,Kruger
+Birds,Pale-winged Starling,Bleekvlerkspreeu,Onychognathus nabouroup,Kgalagadi
+Birds,Common Myna,Indiese Spreeu,Acridotheres tristis,Other
+Birds,Red-billed Oxpecker,Rooibekrenostervoël,Buphagus erythrorynchus,Kruger
+Birds,Yellow-billed Oxpecker,Geelbekrenostervoël,Buphagus africanus,Kruger
+Birds,Arrow-marked Babbler,Pylvlekkatlagter,Turdoides jardineii,Kruger
+Birds,Southern Pied Babbler,Witkatlagter,Turdoides bicolor,Kgalagadi
+Birds,Dark-capped Bulbul,Swartoogtiptol,Pycnonotus tricolor,Kruger
+Birds,African Red-eyed Bulbul,Rooioogtiptol,Pycnonotus nigricans,Kgalagadi
+Birds,Cape Bulbul,Kaapse Tiptol,Pycnonotus capensis,Other
+Birds,Sombre Greenbul,Gewone Willie,Andropadus importunus,Kruger
+Birds,Kurrichane Thrush,Rooibeklyster,Turdus libonyana,Kruger
+Birds,Olive Thrush,Olyflyster,Turdus olivaceus,Other
+Birds,Groundscraper Thrush,Gevlekte Lyster,Turdus litsitsirupa,Kruger
+Birds,Cape Robin-Chat,Gewone Janfrederik,Cossypha caffra,Other
+Birds,White-browed Robin-Chat,Heuglinse Janfrederik,Cossypha heuglini,Kruger
+Birds,Red-capped Robin-Chat,Nataljanfrederik,Cossypha natalensis,Kruger
+Birds,White-browed Scrub Robin,Gestreepte Wipstert,Cercotrichas leucophrys,Kruger Kgalagadi
+Birds,Kalahari Scrub Robin,Kalahariwipstert,Cercotrichas paena,Kgalagadi
+Birds,Familiar Chat,Gewone Spekvreter,Oenanthe familiaris,Kruger Kgalagadi
+Birds,Capped Wheatear,Hoëveldskaapwagter,Oenanthe pileata,Kruger Kgalagadi
+Birds,Mountain Wheatear,Bergwagter,Myrmecocichla monticola,Kgalagadi
+Birds,Ant-eating Chat,Dagbreekvoël,Myrmecocichla formicivora,Kgalagadi
+Birds,African Stonechat,Gewone Bontrokkie,Saxicola torquatus,Kruger
+Birds,Mocking Cliff Chat,Dassievoël,Thamnolaea cinnamomeiventris,Kruger
+Birds,Rattling Cisticola,Bosveldtinktinkie,Cisticola chiniana,Kruger
+Birds,Zitting Cisticola,Landeryklopkloppie,Cisticola juncidis,Kruger Kgalagadi
+Birds,Tawny-flanked Prinia,Bruinsylangstertjie,Prinia subflava,Kruger
+Birds,Black-chested Prinia,Swartbandlangstertjie,Prinia flavicans,Kgalagadi
+Birds,Yellow-breasted Apalis,Geelborskleinjantjie,Apalis flavida,Kruger
+Birds,Long-billed Crombec,Bosveldstompstert,Sylvietta rufescens,Kruger Kgalagadi
+Birds,Green-backed Camaroptera,Groenrugkwêkwêvoël,Camaroptera brachyura,Kruger
+Birds,Cape White-eye,Kaapse Glasogie,Zosterops virens,Kruger
+Birds,Ashy Tit,Acaciagrysmees,Melaniparus cinerascens,Kgalagadi
+Birds,Southern Black Tit,Gewone Swartmees,Melaniparus niger,Kruger
+Birds,Cape Penduline Tit,Kaapse Kapokvoël,Anthoscopus minutus,Kgalagadi
+Birds,Barn Swallow,Europese Swael,Hirundo rustica,Kruger Kgalagadi
+Birds,White-throated Swallow,Witkeelswael,Hirundo albigularis,Kruger
+Birds,Wire-tailed Swallow,Draadstertswael,Hirundo smithii,Kruger
+Birds,Lesser Striped Swallow,Kleinstreepswael,Cecropis abyssinica,Kruger
+Birds,Greater Striped Swallow,Grootstreepswael,Cecropis cucullata,Kruger Kgalagadi
+Birds,Red-breasted Swallow,Rooiborsswael,Cecropis semirufa,Kruger
+Birds,Rock Martin,Kransswael,Ptyonoprogne fuligula,Kruger Kgalagadi
+Birds,Little Swift,Kleinwindswael,Apus affinis,Kruger Kgalagadi
+Birds,White-rumped Swift,Witkruiswindswael,Apus caffer,Kruger Kgalagadi
+Birds,African Palm Swift,Palmwindswael,Cypsiurus parvus,Kruger Kgalagadi
+Birds,Rufous-naped Lark,Rooineklewerik,Mirafra africana,Kruger
+Birds,Sabota Lark,Sabotalewerik,Calendulauda sabota,Kruger Kgalagadi
+Birds,Fawn-coloured Lark,Vaalbruinlewerik,Calendulauda africanoides,Kgalagadi
+Birds,Spike-heeled Lark,Vlaktelewerik,Chersomanes albofasciata,Kgalagadi
+Birds,Chestnut-backed Sparrow-Lark,Rooiruglewerik,Eremopterix leucotis,Kruger Kgalagadi
+Birds,Grey-backed Sparrow-Lark,Grysruglewerik,Eremopterix verticalis,Kgalagadi
+Birds,Cape Wagtail,Gewone Kwikkie,Motacilla capensis,Kruger Kgalagadi
+Birds,African Pied Wagtail,Bontkwikkie,Motacilla aguimp,Kruger
+Birds,Cape Longclaw,Oranjekeelkalkoentjie,Macronyx capensis,Other
+Birds,Yellow-throated Longclaw,Geelkeelkalkoentjie,Macronyx croceus,Kruger
+Birds,African Pipit,Gewone Koester,Anthus cinnamomeus,Kruger Kgalagadi
+Birds,White-bellied Sunbird,Witpenssuikerbekkie,Cinnyris talatala,Kruger
+Birds,Marico Sunbird,Maricosuikerbekkie,Cinnyris mariquensis,Kruger Kgalagadi
+Birds,Scarlet-chested Sunbird,Rooiborssuikerbekkie,Chalcomitra senegalensis,Kruger
+Birds,Amethyst Sunbird,Swartsuikerbekkie,Chalcomitra amethystina,Kruger
+Birds,Collared Sunbird,Kortbeksuikerbekkie,Hedydipna collaris,Kruger
+Birds,Malachite Sunbird,Jangroentjie,Nectarinia famosa,Other
+Birds,Southern Double-collared Sunbird,Klein-rooibandsuikerbekkie,Cinnyris chalybeus,Other
+Birds,Greater Double-collared Sunbird,Groot-rooibandsuikerbekkie,Cinnyris afer,Other
+Birds,Orange-breasted Sunbird,Oranjeborssuikerbekkie,Anthobaphes violacea,Other
+Birds,Dusky Sunbird,Namakwasuikerbekkie,Cinnyris fuscus,Other
+Birds,Cape Sugarbird,Kaapse Suikervoël,Promerops cafer,Other
+Birds,House Sparrow,Huismossie,Passer domesticus,Kruger Kgalagadi
+Birds,Cape Sparrow,Gewone Mossie,Passer melanurus,Kgalagadi
+Birds,Southern Grey-headed Sparrow,Gryskopmossie,Passer diffusus,Kruger Kgalagadi
+Birds,Yellow-throated Bush Sparrow,Geelvlekmossie,Gymnoris superciliaris,Kruger
+Birds,White-browed Sparrow-Weaver,Koringvoël,Plocepasser mahali,Kruger Kgalagadi
+Birds,Sociable Weaver,Versamelvoël,Philetairus socius,Kgalagadi
+Birds,Red-billed Buffalo Weaver,Buffelwewer,Bubalornis niger,Kruger
+Birds,Southern Masked Weaver,Swartkeelgeelvink,Ploceus velatus,Kruger Kgalagadi
+Birds,Village Weaver,Bontrugwewer,Ploceus cucullatus,Kruger
+Birds,Lesser Masked Weaver,Kleingeelvink,Ploceus intermedius,Kruger
+Birds,Cape Weaver,Kaapse Wewer,Ploceus capensis,Other
+Birds,Spectacled Weaver,Brilwewer,Ploceus ocularis,Kruger
+Birds,Thick-billed Weaver,Dikbekwewer,Amblyospiza albifrons,Kruger
+Birds,Scaly-feathered Finch,Baardmannetjie,Sporopipes squamifrons,Kgalagadi
+Birds,Red-billed Quelea,Rooibekkwelea,Quelea quelea,Kruger Kgalagadi
+Birds,Southern Red Bishop,Rooivink,Euplectes orix,Kruger
+Birds,Yellow Bishop,Kaapse Flap,Euplectes capensis,Other
+Birds,White-winged Widowbird,Witvlerkflap,Euplectes albonotatus,Kruger
+Birds,Long-tailed Widowbird,Langstertflap,Euplectes progne,Other
+Birds,Fan-tailed Widowbird,Kortstertflap,Euplectes axillaris,Kruger
+Birds,Pin-tailed Whydah,Koningrooibekkie,Vidua macroura,Kruger
+Birds,Shaft-tailed Whydah,Pylstertrooibekkie,Vidua regia,Kruger Kgalagadi
+Birds,Long-tailed Paradise Whydah,Gewone Paradysvink,Vidua paradisaea,Kruger
+Birds,Village Indigobird,Staalblouvinkie,Vidua chalybeata,Kruger
+Birds,Blue Waxbill,Gewone Blousysie,Uraeginthus angolensis,Kruger
+Birds,Violet-eared Waxbill,Koningblousysie,Granatina granatina,Kgalagadi
+Birds,Common Waxbill,Rooibeksysie,Estrilda astrild,Kruger
+Birds,Green-winged Pytilia,Gewone Melba,Pytilia melba,Kruger
+Birds,Red-billed Firefinch,Rooibekvuurvinkie,Lagonosticta senegala,Kruger
+Birds,Jameson's Firefinch,Jamesonse Vuurvinkie,Lagonosticta rhodopareia,Kruger
+Birds,Bronze Mannikin,Gewone Fret,Spermestes cucullata,Kruger
+Birds,Cut-throat Finch,Bandkeelvink,Amadina fasciata,Kruger
+Birds,Red-headed Finch,Rooikopvink,Amadina erythrocephala,Kgalagadi
+Birds,Yellow-fronted Canary,Geeloogkanarie,Crithagra mozambica,Kruger
+Birds,Black-throated Canary,Bergkanarie,Crithagra atrogularis,Kruger Kgalagadi
+Birds,Yellow Canary,Geelkanarie,Crithagra flaviventris,Kgalagadi
+Birds,Brimstone Canary,Dikbekkanarie,Crithagra sulphurata,Kruger
+Birds,Cape Canary,Kaapse Kanarie,Serinus canicollis,Other
+Birds,Golden-breasted Bunting,Rooirugstreepkoppie,Emberiza flaviventris,Kruger Kgalagadi
+Birds,Cinnamon-breasted Bunting,Klipstreepkoppie,Emberiza tahapisi,Kruger
+Birds,Lark-like Bunting,Vaalstreepkoppie,Emberiza impetuani,Kgalagadi
+Birds,Cape Bunting,Rooivlerkstreepkoppie,Emberiza capensis,Other
+Reptiles,Nile Crocodile,Nylkrokodil,Crocodylus niloticus,Kruger
+Reptiles,Water Monitor,Waterlikkewaan,Varanus niloticus,Kruger
+Reptiles,Rock Monitor,Veldlikkewaan,Varanus albigularis,Kruger Kgalagadi
+Reptiles,Leopard Tortoise,Bergskilpad,Stigmochelys pardalis,Kruger Kgalagadi
+Reptiles,Marsh Terrapin,Moerasskilpad,Pelomedusa subrufa,Kruger Kgalagadi
+Reptiles,Serrated Hinged Terrapin,Gekartelde Waterskilpad,Pelusios sinuatus,Kruger
+Reptiles,Flap-necked Chameleon,Flapnekverkleurmannetjie,Chamaeleo dilepis,Kruger
+Reptiles,Tree Agama,Boomkoggelmander,Acanthocercus atricollis,Kruger
+Reptiles,Southern Rock Agama,Suidelike Klipkoggelmander,Agama atra,Other
+Reptiles,Rainbow Skink,Reënboogskink,Trachylepis margaritifera,Kruger
+Reptiles,Striped Skink,Gestreepte Skink,Trachylepis striata,Kruger Kgalagadi
+Reptiles,African Rock Python,Luislang,Python natalensis,Kruger
+Reptiles,Black Mamba,Swartmamba,Dendroaspis polylepis,Kruger
+Reptiles,Puff Adder,Pofadder,Bitis arietans,Kruger Kgalagadi
+Reptiles,Boomslang,Boomslang,Dispholidus typus,Kruger Kgalagadi
+Reptiles,Mozambique Spitting Cobra,Mosambiekse Spoegkobra,Naja mossambica,Kruger
+Reptiles,Cape Cobra,Geelslang,Naja nivea,Kgalagadi
+Reptiles,Snouted Cobra,Wipneuskobra,Naja annulifera,Kruger Kgalagadi
+Frogs,Foam Nest Frog,Grys Skuimnesboompadda,Chiromantis xerampelina,Kruger
+Frogs,Guttural Toad,Gorrelskurwepadda,Sclerophrys gutturalis,Kruger Kgalagadi
+Insects and Spiders,Butterfly,Skoenlapper,Lepidoptera,Kruger Kgalagadi
+Insects and Spiders,Dung Beetle,Miskruier,Scarabaeinae,Kruger Kgalagadi
+Insects and Spiders,Dragonfly,Naaldekoker,Odonata,Kruger Kgalagadi
+Insects and Spiders,Spider,Spinnekop,Araneae,Kruger Kgalagadi

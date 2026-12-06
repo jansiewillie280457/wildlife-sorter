@@ -4,10 +4,14 @@ HOW TO USE
 Drag a folder of photos onto the "Wildlife Sorter" app on your Desktop and click Sort.
 (Or double-click the app and choose a folder.)
 
-The sorted copies go into a new folder next to it: "<your folder> - Sorted"
-   Mammals/Leopard/...  Birds/Bateleur/...
+The sorted copies go into your Wildlife Library:
+   Mammals/Leopard - Luiperd/...  Birds/Bateleur - Berghaan/...
    _Check me/   the AI was not sure
    _No animal/  landscapes, cars, people
+
+CHECK, FIND AND COUNT YOUR PHOTOS
+Drop your "Wildlife Library" folder onto the app (or open "My Wildlife Photos").
+A window opens in your web browser: Check me, Find photos, Species list.
 
 Your originals are never changed. Press Stop any time; drop the folder again to carry on.
 

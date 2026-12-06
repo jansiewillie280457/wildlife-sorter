@@ -5,7 +5,7 @@ property programFolder : "__PROGRAM_FOLDER__"
 
 on run
 	try
-		set picked to choose folder with prompt "Choose a folder of photos to sort - or a sorted folder (\"... - Sorted\") to merge into your Wildlife Library" with multiple selections allowed
+		set picked to choose folder with prompt "Choose a folder of photos to sort - or choose your Wildlife Library to check and find photos" with multiple selections allowed
 	on error
 		return
 	end try

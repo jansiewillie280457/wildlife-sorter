@@ -1,7 +1,7 @@
 # Wildlife Sorter
 
-Sorts your wildlife photos into species folders (Mammals/Leopard, Birds/Bateleur, ...)
-and adds species keywords (LEOPARD, BIRD, ...). Runs entirely on your Mac - nothing is uploaded.
+Sorts your wildlife photos into species folders (Mammals/Leopard - Luiperd, Birds/Bateleur - Berghaan, ...)
+and adds species keywords in English and Afrikaans (LEOPARD, LUIPERD, BIRD, ...). Runs entirely on your Mac - nothing is uploaded.
 
 ## How to use
 **Drag a folder of photos onto the "Wildlife Sorter" app on your Desktop**, click **Sort**, done.
@@ -10,7 +10,7 @@ and adds species keywords (LEOPARD, BIRD, ...). Runs entirely on your Mac - noth
 Sorted copies go straight into **one Wildlife Library** (made next to the first folder you sort,
 then remembered). Every animal has one folder, holding its photos from all years:
 
-    Mammals/Leopard/...      Birds/Lilac-breasted Roller/...
+    Mammals/Leopard - Luiperd/...      Birds/Lilac-breasted Roller - Gewone Troupant/...
     _Check me/<best guess>/  the AI was not sure - have a quick look at these
     _No animal/              landscapes, cars, people
     _sorting_log.csv         every photo with the AI's top 3 guesses
@@ -20,7 +20,20 @@ then remembered). Every animal has one folder, holding its photos from all years
 - Same file name from another year gets the year added, e.g. IMG_0001 (2007). RAW+JPG pairs stay together.
 - Dropping a folder again: **Carry on** (only new photos) or **Sort again** (replace its earlier copies).
 - Older "<year> - Sorted" folders: drop them on the app to merge them into the library.
-- Missing an animal? Add a line to species.csv (group,common name,scientific name,regions - e.g. "Kruger Kgalagadi").
+- Missing an animal? Add a line to species.csv (group,common name,Afrikaans name,scientific name,regions - e.g. "Kruger Kgalagadi").
+
+## The library window: Check me, Find photos, Species list
+**Drop your Wildlife Library folder onto the Wildlife Sorter app** (or double-click the app and
+choose the library; new installs also get a **My Wildlife Photos** app). A window opens in your
+web browser - it runs on your Mac only:
+
+- **Check me** - each unsure photo with the AI's 3 best guesses: click the right animal (or keys 1 2 3),
+  type another name (English or Afrikaans), "No animal", skip, or delete the copy (goes to the Trash).
+- **Find photos** - type an animal (English or Afrikaans, e.g. "spookvoel"), a year or a folder
+  name: "luiperd 2009", "nossob". Click a photo to see it big, show it in Finder, or move it to the right animal.
+- **Species list** - every species you have photographed, with the number of photos and the years.
+
+Folders that still have English-only names are renamed to "English - Afrikaans" once, the next time you sort.
 
 ## First-time install
 1. Download: green **Code** button > **Download ZIP**, unzip, move the folder to your Desktop.

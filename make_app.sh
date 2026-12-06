@@ -12,7 +12,7 @@ DIR="$(pwd)"
 if [ "$UPDATE" = "1" ]; then
   echo "Downloading the newest version..."
   BASE="https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/${WS_REF:-main}"
-  for f in wildlife_sorter.py species.csv WildlifeSorter.applescript make_app.sh "1 - Install (run once).command" "2 - Sort My Photos.command" "READ ME.txt"; do
+  for f in wildlife_sorter.py species.csv WildlifeSorter.applescript WildlifeLibrary.applescript make_app.sh "1 - Install (run once).command" "2 - Sort My Photos.command" "READ ME.txt"; do
     url="$BASE/$(printf '%s' "$f" | sed 's/ /%20/g; s/(/%28/g; s/)/%29/g')"
     curl -fsSL "$url" -o "$f.new" && mv "$f.new" "$f" || { rm -f "$f.new"; echo "  could not update $f"; }
   done
@@ -29,6 +29,16 @@ if osacompile -o "$NEWAPP" "$TMPDIR/WildlifeSorter.applescript"; then
   echo
   echo "=== Done! The 'Wildlife Sorter' app is now on your Desktop. ==="
   echo "Drag a folder of photos onto it, or double-click it to choose a folder."
+  # second app: opens the library window (Check me, Find photos, Species list)
+  if [ -f WildlifeLibrary.applescript ]; then
+    sed "s|__PROGRAM_FOLDER__|$ESCAPED_DIR|" WildlifeLibrary.applescript > "$TMPDIR/WildlifeLibrary.applescript"
+    LAPP="$HOME/Desktop/My Wildlife Photos.app"
+    rm -rf "$TMPDIR/My Wildlife Photos.app"
+    if osacompile -o "$TMPDIR/My Wildlife Photos.app" "$TMPDIR/WildlifeLibrary.applescript"; then
+      rm -rf "$LAPP" && mv "$TMPDIR/My Wildlife Photos.app" "$LAPP"
+      echo "And 'My Wildlife Photos' opens your library: check photos, find photos, species list."
+    fi
+  fi
   echo "(Keep this folder where it is: $DIR)"
   open -R "$APP"
 else

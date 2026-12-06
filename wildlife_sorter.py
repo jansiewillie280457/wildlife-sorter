@@ -24,11 +24,13 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -241,9 +243,17 @@ LOG_FIELDS = ["source", "copy", "group", "species", "scientific_name", "confiden
 
 # ----------------------------------------------------------------------------- labels
 class Label:
-    def __init__(self, group, common, scientific, regions=""):
+    def __init__(self, group, common, scientific, regions="", afrikaans=""):
         self.group, self.common, self.scientific = group, common, scientific
         self.regions = regions.lower().split()
+        self.afrikaans = (afrikaans or "").strip()
+
+    @property
+    def folder(self):
+        """Folder name in the library: 'Leopard - Luiperd' (just 'Hamerkop' when both names are the same)."""
+        if self.is_animal and self.afrikaans and self.afrikaans.lower() != self.common.lower():
+            return safe_name(f"{self.common} - {self.afrikaans}")
+        return safe_name(self.common)
 
     @property
     def is_animal(self):
@@ -253,6 +263,8 @@ class Label:
         if not self.is_animal:
             return []
         kws = [self.common.upper()]
+        if self.afrikaans and self.afrikaans.lower() != self.common.lower():
+            kws.append(self.afrikaans.upper())
         group_kw = {"Mammals": "MAMMAL", "Birds": "BIRD", "Reptiles": "REPTILE",
                     "Frogs": "FROG", "Insects and Spiders": "INSECT"}.get(self.group, self.group.upper())
         kws.append(group_kw)
@@ -274,7 +286,8 @@ def load_labels(species_csv, region="all"):
             if not common or common.startswith("#"):
                 continue
             lab = Label((row.get("group") or "Other").strip(), common,
-                        (row.get("scientific_name") or "").strip(), row.get("regions") or "")
+                        (row.get("scientific_name") or "").strip(), row.get("regions") or "",
+                        row.get("afrikaans_name") or "")
             if region != "all" and lab.regions and region not in lab.regions:
                 continue
             labels.append(lab)
@@ -613,6 +626,114 @@ def read_log(log_path):
     return done
 
 
+def nfc(s):
+    """macOS can spell 'ë' in two ways; compare names in one spelling."""
+    return unicodedata.normalize("NFC", str(s))
+
+
+CORRECTIONS_NAME = "_corrections.csv"
+CORRECTION_FIELDS = ["old_copy", "new_copy", "group", "species", "scientific_name", "status"]
+
+
+def add_correction(lib, old_copy, new_copy, label, status):
+    """The library window never rewrites the log (a sort may be busy writing it); it notes
+    each move here, and tidy_library folds the notes into the log before the next sort."""
+    path = Path(lib) / CORRECTIONS_NAME
+    new = not path.exists()
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CORRECTION_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({"old_copy": str(old_copy), "new_copy": str(new_copy or ""),
+                    "group": label.group if label else "_No animal",
+                    "species": label.common if label else "No animal found",
+                    "scientific_name": label.scientific if label else "", "status": status})
+
+
+def tidy_library(lib, species_csv=None):
+    """Run before sorting (never while sorting):
+    1. folds the library window's corrections into _sorting_log.csv
+    2. renames English-only species folders to 'English - Afrikaans' (once; also after a merge)."""
+    lib = Path(lib)
+    if not lib.is_dir():
+        return
+    labels = load_labels(species_csv or HERE / "species.csv")
+    rename = {nfc(safe_name(l.common)): l.folder for l in labels
+              if l.is_animal and l.folder != safe_name(l.common)}
+    dir_map, file_map = {}, {}
+    for g in sorted(lib.iterdir()):
+        if not g.is_dir() or g.name.startswith(".") or (g.name.startswith("_") and g.name != "_Check me"):
+            continue
+        for d in sorted(g.iterdir()):
+            new = rename.get(nfc(d.name)) if d.is_dir() else None
+            if not new:
+                continue
+            target = g / new
+            if not target.exists():
+                os.rename(d, target)
+                dir_map[nfc(d)] = str(target)
+                print(f"Renamed folder: {d.name}  ->  {new}")
+                continue
+            # both exist: move the photos across, then remove the empty English folder
+            for f in sorted(d.iterdir()):
+                if f.name == ".DS_Store":
+                    continue
+                if f.is_file():
+                    t = _merge_target(target, f, "2")
+                    shutil.move(str(f), str(t))
+                    file_map[nfc(f)] = str(t)
+            try:
+                for x in d.iterdir():
+                    if x.name == ".DS_Store":
+                        os.remove(x)
+                d.rmdir()
+            except OSError:
+                pass
+
+    corr = {}
+    cpath = lib / CORRECTIONS_NAME
+    applying = lib / (CORRECTIONS_NAME + ".applying")
+    if cpath.exists() and not applying.exists():
+        os.replace(cpath, applying)
+    if applying.exists():
+        with open(applying, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                corr[nfc(r["old_copy"])] = r
+    log = lib / LOG_NAME
+    if (dir_map or file_map or corr) and log.exists():
+        with open(log, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        for r in rows:
+            c = r.get("copy") or ""
+            if not c:
+                continue
+            for _ in range(20):                       # a photo can have been moved more than once
+                k = nfc(c)
+                if k in corr:
+                    x = corr[k]
+                    c = x["new_copy"]
+                    for fld in ("group", "species", "scientific_name", "status"):
+                        r[fld] = x[fld]
+                    if not c:
+                        break
+                    continue
+                if k in file_map:
+                    c = file_map[k]
+                elif nfc(Path(c).parent) in dir_map:
+                    c = str(Path(dir_map[nfc(Path(c).parent)]) / Path(c).name)
+                break
+            r["copy"] = c
+        tmp = log.with_suffix(".csv.tmp")
+        with open(tmp, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+            w.writeheader()
+            for r in rows:
+                w.writerow({k: r.get(k, "") for k in LOG_FIELDS})
+        os.replace(tmp, log)
+    if applying.exists():
+        os.remove(applying)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sort wildlife photos into species folders.")
     ap.add_argument("sources", nargs="*", help="Folder(s) with photos")
@@ -664,6 +785,10 @@ def main(argv=None):
         if not s.is_dir():
             sys.exit(f"Folder not found: {s}")
     out.mkdir(parents=True, exist_ok=True)
+    try:
+        tidy_library(out, args.species)
+    except Exception as e:
+        print(f"WARNING: could not tidy the library folders: {e}")
 
     region = args.region
     if region is None:
@@ -776,9 +901,9 @@ def main(argv=None):
                     if not lab.is_animal:
                         status, folder = "no animal", out / "_No animal"
                     elif best_p >= args.threshold:
-                        status, folder = "sorted", out / safe_name(lab.group) / safe_name(lab.common)
+                        status, folder = "sorted", out / safe_name(lab.group) / lab.folder
                     else:
-                        status, folder = "check", out / "_Check me" / safe_name(lab.common)
+                        status, folder = "check", out / "_Check me" / lab.folder
                 best_p = top[0][1]
 
                 first_dest = None
@@ -1011,6 +1136,10 @@ def app_sort(folder, status_file):
         if not again:
             return f"{name}: skipped.", None
         if again == "Sort again":
+            try:
+                tidy_library(lib)
+            except Exception as e:
+                print(f"WARNING: could not tidy the library: {e}")
             _forget_folder(lib, folder)
     argv = [str(folder), str(lib), "--status-file", status_file, "--name-tag", name]
     if choice == "Test 200 photos":
@@ -1111,10 +1240,34 @@ def app_merge(folders, status_file):
                 os.rmdir(root)
             except OSError:
                 pass
+    try:
+        tidy_library(lib)          # merged English folder names -> "English - Afrikaans"
+    except Exception as e:
+        print(f"WARNING: could not tidy the library: {e}")
     species = sum(1 for g in lib.iterdir() if g.is_dir() and not g.name.startswith("_")
                   for s_ in g.iterdir() if s_.is_dir())
     return (f"Merged {moved} photos from {names} into the Wildlife Library.\n"
             f"The library now has {species} species folders.\n\n{lib}"), lib
+
+
+def _in_library(p):
+    lib = _load_settings().get("library")
+    try:
+        rp = Path(p).resolve()
+        if lib:
+            lr = Path(lib).resolve()
+            if rp == lr or lr in rp.parents:
+                return True
+        return rp.name == "Wildlife Library" and (rp / LOG_NAME).exists()
+    except Exception:
+        return False
+
+
+def start_viewer_in_background():
+    out = open(HERE / "_viewer_output.txt", "w")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--viewer"], cwd=str(HERE),
+                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                     start_new_session=True)
 
 
 def app_main(paths, status_file):
@@ -1123,6 +1276,21 @@ def app_main(paths, status_file):
         _set_status(status_file, "FINISHED\nPlease drop a FOLDER onto Wildlife Sorter (not single photos).")
         return
     results, open_path = [], None
+    # The Wildlife Library itself (or a folder in it) was dropped: open the library window
+    lib_paths = [p for p in paths if _in_library(p)]
+    if lib_paths:
+        paths = [p for p in paths if p not in lib_paths]
+        settings = _load_settings()
+        if not settings.get("library") and lib_paths[0].name == "Wildlife Library":
+            settings["library"] = str(lib_paths[0].resolve())
+            _save_settings(settings)
+        start_viewer_in_background()
+        results.append("Your Wildlife Library is opening in your web browser.\n\n"
+                       "There you can:\n"
+                       "-  sort out the \"Check me\" photos\n"
+                       "-  find photos (English or Afrikaans names)\n"
+                       "-  see your species list\n\n"
+                       "Click Close here - the library stays open in the browser.")
     for p in [p for p in paths if not is_sorted_folder(p)]:
         text, out = app_sort(p, status_file)
         results.append(text)
@@ -1142,8 +1310,787 @@ def app_main(paths, status_file):
         final += f"\nOPEN {open_path}"
     _set_status(status_file, final)
 
+# ============================================================================= library window
+# "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
+# this Mac only). Check the "Check me" photos, find photos, see the species list.
+VIEWER_PORT = 8765
+PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
+BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
+
+
+def plain(s):
+    """lower case, no accents: 'Spookvoël' -> 'spookvoel'"""
+    s = unicodedata.normalize("NFKD", str(s).lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
+class PhotoLibrary:
+    def __init__(self, lib):
+        self.lib = Path(lib)
+        self.labels = [l for l in load_labels(HERE / "species.csv") if l.is_animal]
+        self.by_common = {l.common: l for l in self.labels}
+        self.by_folder = {}
+        for l in self.labels:
+            self.by_folder[nfc(l.folder)] = l
+            self.by_folder[nfc(safe_name(l.common))] = l
+        self.entries, self.ready, self.scanned = [], False, 0
+        self.lock = threading.RLock()
+        self.exif = None
+        cmd = find_exiftool()
+        if cmd:
+            try:
+                self.exif = ExifTool(cmd)
+            except Exception:
+                self.exif = None
+
+    # ------------------------------------------------------------------ reading the library
+    def _label_for_folder(self, group_dir, name):
+        lab = self.by_folder.get(nfc(name))
+        if lab is None:          # a folder the species list does not know (made by hand?)
+            lab = Label(group_dir, name, "")
+            self.by_folder[nfc(name)] = lab
+        return lab
+
+    def _read_log(self):
+        info = {}
+        log = self.lib / LOG_NAME
+        if log.exists():
+            try:
+                with open(log, newline="", encoding="utf-8") as f:
+                    for r in csv.DictReader(f):
+                        if r.get("copy"):
+                            info[nfc(r["copy"])] = r
+            except Exception:
+                pass
+        corr = self.lib / CORRECTIONS_NAME            # moves made earlier in this window
+        if corr.exists():
+            try:
+                with open(corr, newline="", encoding="utf-8") as f:
+                    for r in csv.DictReader(f):
+                        old = info.pop(nfc(r["old_copy"]), None)
+                        if old is not None and r.get("new_copy"):
+                            info[nfc(r["new_copy"])] = old
+            except Exception:
+                pass
+        return info
+
+    def scan(self):
+        with self.lock:
+            self.ready, self.scanned = False, 0
+        log = self._read_log()
+        entries = []
+
+        def add_folder(folder, kind, label, sub=""):
+            try:
+                files = [f for f in folder.iterdir() if f.is_file() and not f.name.startswith(".")]
+            except OSError:
+                return
+            stems = {}
+            for f in files:
+                ext = f.suffix.lower()
+                if ext in PHOTO_EXTS or ext in RAW_EXTS:
+                    stems.setdefault(f.stem.lower(), []).append(f)
+            for group in stems.values():
+                group.sort(key=lambda f: (PRIMARY_ORDER.index(f.suffix.lower())
+                                          if f.suffix.lower() in PRIMARY_ORDER else 99, f.name))
+                main_f = group[0]
+                try:
+                    mtime = main_f.stat().st_mtime
+                except OSError:
+                    mtime = 0
+                row = log.get(nfc(main_f)) or {}
+                src = row.get("source") or ""
+                # the year: from the original folder name ("2012 SPOOKVOEL EN SLANG"), else the file date
+                year = ""
+                for part in reversed(Path(src).parent.parts if src else ()):
+                    m = re.search(r"(?<!\d)(19[89]\d|20[0-4]\d)(?!\d)", part)
+                    if m:
+                        year = int(m.group(1))
+                        break
+                if not year and mtime:
+                    year = time.localtime(mtime).tm_year
+                entries.append({"path": main_f, "companions": group[1:], "kind": kind, "label": label,
+                                "sub": sub, "mtime": mtime, "year": year,
+                                "source_folder": Path(src).parent.name if src else "",
+                                "log": row})
+            self.scanned = len(entries)
+
+        for top in sorted(self.lib.iterdir()):
+            if not top.is_dir() or top.name.startswith("."):
+                continue
+            if top.name == "_Check me":
+                for d in sorted(top.iterdir()):
+                    if d.is_dir():
+                        add_folder(d, "check", self._label_for_folder("_Check me", d.name))
+            elif top.name == "_No animal":
+                for root, dirs, _files in os.walk(top):
+                    dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+                    add_folder(Path(root), "noanimal", None,
+                               "No animal" if Path(root) == top else Path(root).name)
+            elif top.name.startswith("_"):
+                continue
+            else:
+                for d in sorted(top.iterdir()):
+                    if d.is_dir() and not d.name.startswith("."):
+                        add_folder(d, "sorted", self._label_for_folder(top.name, d.name))
+        for i, e in enumerate(entries):
+            e["id"] = i
+            e["text"] = None
+        with self.lock:
+            self.entries = entries
+            self.ready = True
+
+    # ------------------------------------------------------------------ answers for the page
+    def label_json(self, l):
+        return {"en": l.common, "af": l.afrikaans if l.afrikaans.lower() != l.common.lower() else "",
+                "group": l.group, "sci": l.scientific}
+
+    def entry_json(self, e):
+        l = e["label"]
+        return {"id": e["id"], "name": e["path"].name, "kind": e["kind"], "year": e["year"],
+                "en": l.common if l else e["sub"], "af": (l.afrikaans if l and
+                                                         l.afrikaans.lower() != l.common.lower() else ""),
+                "group": l.group if l else "_No animal", "folder": e["source_folder"],
+                "raw": [c.suffix.upper().lstrip(".") for c in e["companions"]]}
+
+    def _text(self, e):
+        if e["text"] is None:
+            l = e["label"]
+            bits = [e["path"].name, e["source_folder"], str(e["year"]), e["sub"]]
+            if l:
+                bits += [l.common, l.afrikaans, l.scientific, l.group]
+            if e["kind"] == "check":
+                bits.append("check me")
+            if e["kind"] == "noanimal":
+                bits.append("no animal")
+            e["text"] = plain(" ".join(b for b in bits if b))
+        return e["text"]
+
+    def search(self, q="", species="", offset=0, limit=120):
+        words = plain(q).split()
+        with self.lock:
+            hits = []
+            for e in self.entries:
+                if e.get("gone"):
+                    continue
+                if species:
+                    if not e["label"] or e["label"].common != species or e["kind"] != "sorted":
+                        continue
+                if words:
+                    t = self._text(e)
+                    if not all(w in t for w in words):
+                        continue
+                elif not species:
+                    continue
+                hits.append(e)
+        hits.sort(key=lambda e: (e["year"] or 0, e["mtime"], e["path"].name))
+        return {"total": len(hits), "items": [self.entry_json(e) for e in hits[offset:offset + limit]]}
+
+    def check_list(self):
+        with self.lock:
+            items = [e for e in self.entries if e["kind"] == "check" and not e.get("gone")]
+        items.sort(key=lambda e: (e["label"].common if e["label"] else "", e["mtime"]))
+        out = []
+        for e in items:
+            j = self.entry_json(e)
+            guesses = []
+            row = e["log"]
+            if e["label"]:
+                guesses.append((e["label"].common, row.get("confidence") or ""))
+            for k in ("second", "third"):
+                g = row.get(f"{k}_guess") or ""
+                if g and g in self.by_common and g not in [x[0] for x in guesses]:
+                    guesses.append((g, row.get(f"{k}_confidence") or ""))
+            j["guesses"] = [dict(self.label_json(self.by_common.get(g) or e["label"]),
+                                 pct=(f"{float(c) * 100:.0f}%" if c else "")) for g, c in guesses]
+            out.append(j)
+        return out
+
+    def species_list(self):
+        stats = {}
+        with self.lock:
+            for e in self.entries:
+                if e["kind"] != "sorted" or not e["label"] or e.get("gone"):
+                    continue
+                s = stats.setdefault(e["label"].common, {"n": 0, "first": None, "last": None})
+                s["n"] += 1
+                y = e["year"]
+                if y:
+                    s["first"] = y if s["first"] is None else min(s["first"], y)
+                    s["last"] = y if s["last"] is None else max(s["last"], y)
+            known = {l.common: l for l in self.by_folder.values()}
+        rows = []
+        for name, s in stats.items():
+            l = known.get(name)
+            rows.append(dict(self.label_json(l), n=s["n"], first=s["first"], last=s["last"]))
+        n_check = sum(1 for e in self.entries if e["kind"] == "check" and not e.get("gone"))
+        n_none = sum(1 for e in self.entries if e["kind"] == "noanimal" and not e.get("gone"))
+        return {"species": rows, "check": n_check, "noanimal": n_none,
+                "photos": sum(s["n"] for s in stats.values())}
+
+    def all_labels(self):
+        return [self.label_json(l) for l in sorted(self.labels, key=lambda l: l.common)]
+
+    def get(self, i):
+        with self.lock:
+            if 0 <= i < len(self.entries) and not self.entries[i].get("gone"):
+                return self.entries[i]
+        return None
+
+    # ------------------------------------------------------------------ pictures
+    def picture(self, e, size):
+        """-> (bytes, content type)"""
+        p = e["path"]
+        if size == "big" and p.suffix.lower() in BROWSER_EXTS and p.stat().st_size < 40_000_000:
+            return p.read_bytes(), "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
+        px = 360 if size == "thumb" else 1600
+        key = hashlib.sha1(f"{p}|{e['mtime']}|{px}".encode()).hexdigest()
+        cache = HERE / "cache" / "thumbs" / f"{key}.jpg"
+        if cache.exists():
+            return cache.read_bytes(), "image/jpeg"
+        im = load_image(p)
+        im.thumbnail((px, px))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=82)
+        data = buf.getvalue()
+        if size == "thumb":
+            try:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_bytes(data)
+            except OSError:
+                pass
+        return data, "image/jpeg"
+
+    # ------------------------------------------------------------------ changes
+    def _remove_empty(self, folder):
+        try:
+            if folder.resolve() == self.lib.resolve() or self.lib.resolve() not in folder.resolve().parents:
+                return
+            left = [x for x in folder.iterdir() if x.name != ".DS_Store"]
+            if not left:
+                for x in folder.iterdir():
+                    os.remove(x)
+                folder.rmdir()
+        except OSError:
+            pass
+
+    def move(self, i, target):
+        """target: an English species name, or 'noanimal'. -> text for the page"""
+        with self.lock:
+            e = self.get(i)
+            if e is None:
+                return False, "This photo is no longer there - click Refresh."
+            if target == "noanimal":
+                new_label, folder = None, self.lib / "_No animal" / "No animal found"
+                status, kind = "no animal", "noanimal"
+            else:
+                new_label = self.by_common.get(target)
+                if new_label is None:
+                    return False, f"Unknown animal: {target}"
+                folder = self.lib / safe_name(new_label.group) / new_label.folder
+                status, kind = "checked", "sorted"
+            old_label = e["label"]
+            files = [e["path"]] + e["companions"]
+            if not all(f.exists() for f in files):
+                return False, "This photo was moved or deleted outside this window - click Refresh."
+            folder.mkdir(parents=True, exist_ok=True)
+            tag = str(e["year"] or "moved")
+            moved, first = [], None
+            for f in files:
+                if f.parent == folder:
+                    moved.append(f)
+                    first = first or f
+                    continue
+                if first is not None and not first.with_suffix(f.suffix).exists():
+                    d = first.with_suffix(f.suffix)          # RAW keeps the name of its JPG
+                else:
+                    d = unique_destination(folder, f, tag)
+                shutil.move(str(f), str(d))
+                side = f.with_suffix(".xmp")
+                if f.suffix.lower() in RAW_EXTS and side.exists():
+                    shutil.move(str(side), str(d.with_suffix(".xmp")))
+                add_correction(self.lib, f, d, new_label, status)
+                moved.append(d)
+                first = first or d
+            if self.exif:
+                old_kws = (old_label.keywords() if old_label else []) + ["CHECK ID"]
+                new_kws = new_label.keywords() if new_label else []
+                old_kws = [k for k in old_kws if k not in new_kws]
+                for d in moved:
+                    try:
+                        self.exif.change_keywords(d, old_kws, new_kws)
+                    except Exception as ex:
+                        print(f"keywords failed for {d.name}: {ex}")
+            self._remove_empty(e["path"].parent)
+            e.update(path=moved[0], companions=moved[1:], kind=kind, label=new_label,
+                     sub="" if new_label else "No animal found", text=None)
+            where = f"{new_label.common} - {new_label.afrikaans}" if new_label and new_label.afrikaans \
+                else (new_label.common if new_label else "No animal")
+            return True, f"Moved to {where}"
+
+    def delete(self, i):
+        """Put this copy (and its RAW) in the Trash - the original photo is not touched."""
+        with self.lock:
+            e = self.get(i)
+            if e is None:
+                return False, "This photo is no longer there - click Refresh."
+            files = [f for f in [e["path"]] + e["companions"] if f.exists()]
+            files += [f.with_suffix(".xmp") for f in files
+                      if f.suffix.lower() in RAW_EXTS and f.with_suffix(".xmp").exists()]
+            items = ", ".join('POSIX file "' + str(f).replace("\\", "\\\\").replace('"', '\\"') + '"'
+                              for f in files)
+            r = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete {{{items}}}'],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                return False, "Could not move it to the Trash: " + r.stderr.strip()[:200]
+            for f in files:
+                if f.suffix.lower() != ".xmp":
+                    add_correction(self.lib, f, "", None, "deleted")
+            self._remove_empty(e["path"].parent)
+            e["gone"] = True
+            return True, "Moved to the Trash (your original photo is still safe)."
+
+
+def _change_keywords(self, path, remove, add):
+    """Take keywords off and put others on, in one go."""
+    args = []
+    for k in remove:
+        args += [f"-XMP-dc:Subject-={k}"]
+    for k in add:
+        args += [f"-XMP-dc:Subject-={k}", f"-XMP-dc:Subject+={k}"]
+    ext = path.suffix.lower()
+    if ext in EMBED_KEYWORD_EXTS:
+        if ext in {".jpg", ".jpeg", ".tif", ".tiff"}:
+            for k in remove:
+                args += [f"-IPTC:Keywords-={k}"]
+            for k in add:
+                args += [f"-IPTC:Keywords-={k}", f"-IPTC:Keywords+={k}"]
+            args += ["-IPTC:CodedCharacterSet=UTF8"]
+        if args:
+            self.run(["-overwrite_original", "-P"] + args + [str(path)])
+    else:
+        sidecar = path.with_suffix(".xmp")
+        if sidecar.exists():
+            self.run(["-overwrite_original"] + args + [str(sidecar)])
+        elif add:
+            self.run(["-o", str(sidecar)] + [a for a in args if "+=" in a] + [str(path)])
+
+
+ExifTool.change_keywords = _change_keywords
+
+
+def viewer_main():
+    import http.server
+    import urllib.parse
+    import urllib.request
+    import webbrowser
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
+
+    lib = _load_settings().get("library")
+    if not lib or not Path(lib).is_dir():
+        tell("Your Wildlife Library could not be found.\n\nSort a folder of photos first "
+             "(drop it on Wildlife Sorter) - the library is made then.")
+        return
+
+    # already open? then just show it again
+    for port in range(VIEWER_PORT, VIEWER_PORT + 10):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hello", timeout=2) as r:
+                if r.read().decode().startswith("wildlife"):
+                    subprocess.run(["open", f"http://127.0.0.1:{port}/"])
+                    return
+        except Exception:
+            pass
+
+    photos = PhotoLibrary(lib)
+    last_seen = [time.time()]
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, data, ctype="application/json", code=200):
+            if not isinstance(data, (bytes, bytearray)):
+                data = json.dumps(data).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store" if "json" in ctype or "html" in ctype
+                             else "max-age=3600")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_GET(self):
+            last_seen[0] = time.time()
+            u = urllib.parse.urlparse(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            try:
+                if u.path == "/":
+                    self._send(VIEWER_HTML.encode("utf-8"), "text/html; charset=utf-8")
+                elif u.path == "/api/hello":
+                    self._send(b"wildlife", "text/plain")
+                elif u.path == "/api/status":
+                    self._send({"ready": photos.ready, "scanned": photos.scanned, "lib": str(photos.lib)})
+                elif u.path == "/api/labels":
+                    self._send(photos.all_labels())
+                elif u.path == "/api/species":
+                    self._send(photos.species_list())
+                elif u.path == "/api/check":
+                    self._send(photos.check_list())
+                elif u.path == "/api/search":
+                    self._send(photos.search(q.get("q", ""), q.get("species", ""), int(q.get("offset", 0))))
+                elif u.path.startswith("/api/photo/"):
+                    e = photos.get(int(u.path.rsplit("/", 1)[1]))
+                    if e is None:
+                        self._send({"error": "gone"}, code=404)
+                    else:
+                        data, ctype = photos.picture(e, q.get("size", "thumb"))
+                        self._send(data, ctype)
+                else:
+                    self._send({"error": "not found"}, code=404)
+            except Exception as ex:
+                self._send({"error": f"{type(ex).__name__}: {ex}"}, code=500)
+
+        def do_POST(self):
+            last_seen[0] = time.time()
+            if self.headers.get("X-Wildlife") != "1":      # only our own page may change things
+                self._send({"error": "no"}, code=403)
+                return
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                path = urllib.parse.urlparse(self.path).path
+                if path == "/api/move":
+                    ok, msg = photos.move(int(body["id"]), body["target"])
+                    self._send({"ok": ok, "message": msg})
+                elif path == "/api/delete":
+                    ok, msg = photos.delete(int(body["id"]))
+                    self._send({"ok": ok, "message": msg})
+                elif path in ("/api/reveal", "/api/open"):
+                    e = photos.get(int(body["id"]))
+                    if e:
+                        subprocess.run(["open", "-R", str(e["path"])] if path == "/api/reveal"
+                                       else ["open", str(e["path"])])
+                    self._send({"ok": bool(e)})
+                elif path == "/api/refresh":
+                    threading.Thread(target=photos.scan, daemon=True).start()
+                    self._send({"ok": True})
+                elif path == "/api/quit":
+                    self._send({"ok": True})
+                    threading.Thread(target=server.shutdown, daemon=True).start()
+                else:
+                    self._send({"error": "not found"}, code=404)
+            except Exception as ex:
+                self._send({"ok": False, "message": f"Something went wrong: {type(ex).__name__}: {ex}"})
+
+    server = None
+    for port in range(VIEWER_PORT, VIEWER_PORT + 10):
+        try:
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if server is None:
+        tell("The library window could not be started (no free port). Please restart the Mac and try again.")
+        return
+    server.daemon_threads = True
+    threading.Thread(target=photos.scan, daemon=True).start()
+
+    def watchdog():                 # stop by itself when the browser page has been closed for a while
+        while True:
+            time.sleep(30)
+            if time.time() - last_seen[0] > 20 * 60:
+                server.shutdown()
+                return
+
+    threading.Thread(target=watchdog, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print("Library window:", url)
+    if subprocess.run(["open", url]).returncode != 0:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    finally:
+        if photos.exif:
+            photos.exif.close()
+
+
+VIEWER_HTML = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wildlife Library</title>
+<style>
+:root{--bg:#f6f3ec;--card:#fff;--ink:#2b2a26;--soft:#6f6a5f;--line:#e2dccf;--accent:#5b6e3a;--accent2:#47592b;--warn:#a2462e}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:24px;padding:14px 28px;background:#2f3a22;color:#f3efe4;position:sticky;top:0;z-index:5}
+header h1{font-size:21px;margin:0;font-weight:650;letter-spacing:.2px}
+nav{display:flex;gap:6px}
+nav button{background:transparent;color:#e6e0cf;border:0;padding:9px 16px;border-radius:8px;font-size:17px;cursor:pointer}
+nav button.on{background:#f3efe4;color:#2f3a22;font-weight:600}
+header .right{margin-left:auto;display:flex;gap:10px}
+.btn{font-size:16px;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.btn:hover{border-color:#bfb6a2}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.main:hover{background:var(--accent2)}
+.btn.warn{color:var(--warn)}
+header .btn{background:transparent;color:#e6e0cf;border-color:#55623f}
+main{padding:24px 28px 60px;max-width:1500px;margin:0 auto}
+.muted{color:var(--soft)}
+.big{font-size:20px}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2f3a22;color:#fff;padding:12px 22px;border-radius:10px;font-size:17px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:50}
+#toast.show{opacity:1}
+/* check me */
+.check{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+.photo{background:#1d1d1b;border-radius:12px;display:flex;align-items:center;justify-content:center;min-height:60vh;overflow:hidden}
+.photo img{max-width:100%;max-height:76vh;display:block}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.panel h2{margin:0 0 4px;font-size:22px}
+.guess{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:8px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fbfaf6;cursor:pointer;font-size:17px}
+.guess:hover{border-color:var(--accent);background:#f2f4ea}
+.guess .key{flex:none;width:28px;height:28px;border-radius:6px;background:#e9e4d6;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+.guess .af{color:var(--soft)}
+.guess .pct{margin-left:auto;color:var(--soft);font-size:15px}
+.row{display:flex;gap:8px;margin-top:8px}
+input[type=text],input[type=search]{font-size:17px;padding:10px 12px;border:1px solid #cfc7b5;border-radius:8px;width:100%;background:#fff}
+hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+.small{font-size:14px}
+/* find */
+.searchbar{display:flex;gap:10px;margin-bottom:16px}
+.searchbar input{font-size:20px;padding:12px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer}
+.tile:hover{border-color:var(--accent)}
+.tile img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;background:#ddd6c6}
+.tile div{padding:7px 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:5px;background:#efe3c6;color:#7a5a12;margin-left:4px}
+/* species */
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--soft);font-weight:600;background:#faf8f2;cursor:pointer;user-select:none}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f4f6ee}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.sci{font-style:italic;color:var(--soft)}
+.groupchips{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.chip{padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:15px}
+.chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.stats{display:flex;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 20px;min-width:170px}
+.stat b{display:block;font-size:28px}
+/* big view */
+#view{position:fixed;inset:0;background:rgba(20,20,18,.94);display:none;z-index:20;color:#eee}
+#view.show{display:grid;grid-template-columns:minmax(0,1fr) 360px}
+#view .pic{display:flex;align-items:center;justify-content:center;padding:20px}
+#view .pic img{max-width:100%;max-height:92vh}
+#view .side{background:#24241f;padding:22px;overflow:auto}
+#view .side h2{margin:0;font-size:22px}
+#view .btn{background:#33332d;color:#eee;border-color:#4a4a42}
+#view .btn.main{background:var(--accent);border-color:var(--accent)}
+#view .btn.warn{color:#f0a48f}
+#view .muted{color:#aaa79c}
+#view input{background:#fff;color:#222}
+.loading{padding:60px;text-align:center}
+</style></head><body>
+<header>
+  <h1>Wildlife Library</h1>
+  <nav>
+    <button id="t-check" onclick="show('check')">Check me</button>
+    <button id="t-find" onclick="show('find')">Find photos</button>
+    <button id="t-species" onclick="show('species')">Species list</button>
+  </nav>
+  <div class="right">
+    <button class="btn" onclick="refresh()" title="Read the library again (after sorting more photos)">Refresh</button>
+    <button class="btn" onclick="quit()">Close</button>
+  </div>
+</header>
+<main id="main"><div class="loading big">Opening your Wildlife Library...</div></main>
+<div id="view"></div>
+<div id="toast"></div>
+<datalist id="animals"></datalist>
+<script>
+let LABELS=[], CHECK=[], CI=0, TAB='check', RESULTS=[], VI=-1, SPECIES=null, SORT='n', GROUP='';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const both=(en,af)=>af?`${esc(en)} <span class="af">– ${esc(af)}</span>`:esc(en);
+const get=u=>fetch(u).then(r=>r.json());
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Wildlife':'1'},body:JSON.stringify(b||{})}).then(r=>r.json());
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2600)}
+function labelFromInput(v){
+  v=(v||'').trim().toLowerCase(); if(!v) return null;
+  const plain=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const pv=plain(v);
+  return LABELS.find(l=>plain(l.en+(l.af?' – '+l.af:''))===pv)||LABELS.find(l=>plain(l.en)===pv||plain(l.af)===pv)
+    ||(LABELS.filter(l=>plain(l.en).includes(pv)||plain(l.af).includes(pv)).length===1?LABELS.find(l=>plain(l.en).includes(pv)||plain(l.af).includes(pv)):null);
+}
+async function waitReady(){
+  while(true){const s=await get('/api/status'); if(s.ready) return;
+    $('#main').innerHTML=`<div class="loading big">Reading your Wildlife Library...<br><span class="muted">${s.scanned.toLocaleString()} photos so far</span></div>`;
+    await new Promise(r=>setTimeout(r,700));}
+}
+async function start(){
+  await waitReady();
+  LABELS=await get('/api/labels');
+  $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('');
+  CHECK=await get('/api/check'); CI=0;
+  show(CHECK.length?'check':'find');
+}
+function show(t){
+  TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
+  $('#t-check').textContent=`Check me (${CHECK.length})`;
+  if(t==='check') drawCheck(); else if(t==='find') drawFind(); else drawSpecies();
+}
+/* ---------------- check me */
+function drawCheck(){
+  if(!CHECK.length){$('#main').innerHTML='<div class="loading"><h2>Nothing to check</h2><p class="muted big">All the "Check me" photos have been sorted out.</p></div>';return}
+  if(CI>=CHECK.length) CI=0;
+  const p=CHECK[CI];
+  const g=p.guesses.map((x,i)=>`<button class="guess" onclick="moveCheck('${esc(x.en).replace(/'/g,"\\'")}')"><span class="key">${i+1}</span><span>${both(x.en,x.af)}</span><span class="pct">${x.pct}</span></button>`).join('');
+  $('#main').innerHTML=`<div class="check">
+   <div class="photo"><img src="/api/photo/${p.id}?size=big" alt=""></div>
+   <div class="panel">
+     <div class="muted small">Photo ${CI+1} of ${CHECK.length}${p.folder?' &middot; from '+esc(p.folder):''}</div>
+     <h2>Which animal is this?</h2>
+     <div class="muted small" style="margin-bottom:6px">The program's best guesses - click the right one:</div>
+     ${g}
+     <div style="margin-top:14px" class="small muted">Another animal? Type the name (English or Afrikaans):</div>
+     <div class="row"><input type="text" id="other" list="animals" placeholder="e.g. Luiperd" onkeydown="if(event.key==='Enter')moveOther()"><button class="btn main" onclick="moveOther()">Put it there</button></div>
+     <hr>
+     <div class="row"><button class="btn" onclick="moveCheck('noanimal')">No animal in this photo</button></div>
+     <div class="row"><button class="btn" onclick="CI++;drawCheck()">Skip for now  &rarr;</button>
+       <button class="btn" onclick="CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()">&larr; Back</button></div>
+     <div class="row"><button class="btn warn" onclick="delCheck()">Delete this copy</button></div>
+     <p class="muted small" style="margin-top:16px">${esc(p.name)}${p.raw.length?' <span class="tag">+'+p.raw.join(', ')+'</span>':''}<br>
+     Keys: <b>1</b> <b>2</b> <b>3</b> pick a guess &middot; <b>&rarr;</b> skip &middot; <b>&larr;</b> back</p>
+   </div></div>`;
+  if(CHECK[CI+1]){const im=new Image(); im.src=`/api/photo/${CHECK[CI+1].id}?size=big`}
+}
+async function moveCheck(target){
+  const p=CHECK[CI]; const r=await post('/api/move',{id:p.id,target});
+  if(!r.ok){alert(r.message);return}
+  toast(r.message); CHECK.splice(CI,1); show('check');
+}
+function moveOther(){
+  const l=labelFromInput($('#other').value);
+  if(!l){toast('Pick an animal from the list (start typing its name)');return}
+  moveCheck(l.en);
+}
+async function delCheck(){
+  if(!confirm('Put this copy in the Trash?\n\nYour original photo is not touched.'))return;
+  const r=await post('/api/delete',{id:CHECK[CI].id}); if(!r.ok){alert(r.message);return}
+  toast(r.message); CHECK.splice(CI,1); show('check');
+}
+/* ---------------- find */
+let LASTQ='', LASTSP='';
+function drawFind(){
+  $('#main').innerHTML=`<div class="searchbar"><input type="search" id="q" placeholder="Type an animal (English or Afrikaans), a year, or a folder name - e.g. luiperd 2009" value="${esc(LASTQ)}" onkeydown="if(event.key==='Enter')doSearch()"><button class="btn main" onclick="doSearch()">Find</button></div>
+  <div id="res">${LASTSP||LASTQ?'':'<p class="muted big">Examples: <a href="#" onclick="setQ(\'leopard\')">leopard</a> &middot; <a href="#" onclick="setQ(\'spookvoel\')">spookvoël</a> &middot; <a href="#" onclick="setQ(\'nossob\')">nossob</a> &middot; <a href="#" onclick="setQ(\'2009 lion\')">2009 lion</a> &middot; <a href="#" onclick="setQ(\'check me\')">check me</a></p>'}</div>`;
+  $('#q').focus();
+  if(LASTSP||LASTQ) runSearch(0);
+}
+function setQ(q){$('#q').value=q;doSearch();return false}
+function doSearch(){LASTQ=$('#q').value.trim();LASTSP='';runSearch(0)}
+function findSpecies(en){LASTSP=en;LASTQ='';show('find')}
+async function runSearch(offset){
+  const r=await get(`/api/search?q=${encodeURIComponent(LASTQ)}&species=${encodeURIComponent(LASTSP)}&offset=${offset}`);
+  if(!offset) RESULTS=[];
+  RESULTS=RESULTS.concat(r.items);
+  const title=LASTSP?(()=>{const l=LABELS.find(x=>x.en===LASTSP);return both(LASTSP,l&&l.af)})():`"${esc(LASTQ)}"`;
+  $('#res').innerHTML=`<p class="big">${r.total.toLocaleString()} photo${r.total===1?'':'s'} &middot; ${title}</p>
+   <div class="grid">${RESULTS.map((p,i)=>`<div class="tile" onclick="openView(${i})"><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
+   ${RESULTS.length<r.total?`<p style="text-align:center"><button class="btn" onclick="runSearch(${RESULTS.length})">Show more</button></p>`:''}`;
+}
+function openView(i){VI=i;drawView()}
+function closeView(){VI=-1;$('#view').classList.remove('show')}
+function drawView(){
+  const p=RESULTS[VI]; if(!p){closeView();return}
+  const v=$('#view'); v.classList.add('show');
+  v.innerHTML=`<div class="pic"><img src="/api/photo/${p.id}?size=big" alt=""></div>
+  <div class="side">
+    <div class="row" style="margin:0 0 16px"><button class="btn" onclick="VI=Math.max(0,VI-1);drawView()">&larr;</button><button class="btn" onclick="VI=Math.min(RESULTS.length-1,VI+1);drawView()">&rarr;</button><span class="muted" style="align-self:center">${VI+1} of ${RESULTS.length}</span><button class="btn" style="margin-left:auto" onclick="closeView()">Close &times;</button></div>
+    <h2>${both(p.en,p.af)}</h2>
+    <p class="muted">${esc(p.group)}${p.kind==='check'?' &middot; in Check me':''}<br>${p.year}${p.folder&&p.folder!=String(p.year)?' &middot; from folder '+esc(p.folder):''}<br>${esc(p.name)}${p.raw.length?' (+'+p.raw.join(', ')+')':''}</p>
+    <div class="row"><button class="btn" onclick="post('/api/reveal',{id:${p.id}})">Show in Finder</button><button class="btn" onclick="post('/api/open',{id:${p.id}})">Open</button></div>
+    <hr>
+    <div class="small muted">Wrong animal? Type the right one:</div>
+    <div class="row"><input type="text" id="fix" list="animals" placeholder="e.g. Rooikat" onkeydown="if(event.key==='Enter')fixView()"><button class="btn main" onclick="fixView()">Move</button></div>
+    <div class="row"><button class="btn" onclick="fixView('noanimal')">No animal in this photo</button></div>
+    <div class="row" style="margin-top:22px"><button class="btn warn" onclick="delView()">Delete this copy</button></div>
+  </div>`;
+}
+async function fixView(target){
+  const p=RESULTS[VI];
+  if(!target){const l=labelFromInput($('#fix').value); if(!l){toast('Pick an animal from the list (start typing its name)');return} target=l.en}
+  const r=await post('/api/move',{id:p.id,target}); if(!r.ok){alert(r.message);return}
+  toast(r.message);
+  const l=LABELS.find(x=>x.en===target);
+  if(l){p.en=l.en;p.af=l.af;p.group=l.group;p.kind='sorted'} else {p.en='No animal found';p.af='';p.group='_No animal';p.kind='noanimal'}
+  CHECK=CHECK.filter(c=>c.id!==p.id); $('#t-check').textContent=`Check me (${CHECK.length})`;
+  drawView();
+}
+async function delView(){
+  if(!confirm('Put this copy in the Trash?\n\nYour original photo is not touched.'))return;
+  const p=RESULTS[VI]; const r=await post('/api/delete',{id:p.id}); if(!r.ok){alert(r.message);return}
+  toast(r.message); RESULTS.splice(VI,1); CHECK=CHECK.filter(c=>c.id!==p.id);
+  if(!RESULTS.length){closeView()} else {VI=Math.min(VI,RESULTS.length-1);drawView()}
+  runSearchKeep();
+}
+function runSearchKeep(){const n=RESULTS.length; if($('#res')) runSearch(0)}
+/* ---------------- species list */
+async function drawSpecies(){
+  $('#main').innerHTML='<div class="loading muted">Counting...</div>';
+  SPECIES=await get('/api/species'); drawSpeciesTable();
+}
+function drawSpeciesTable(){
+  const groups=[...new Set(SPECIES.species.map(s=>s.group))].sort();
+  let rows=SPECIES.species.filter(s=>!GROUP||s.group===GROUP);
+  const cmp={n:(a,b)=>b.n-a.n||a.en.localeCompare(b.en),en:(a,b)=>a.en.localeCompare(b.en),af:(a,b)=>(a.af||a.en).localeCompare(b.af||b.en),first:(a,b)=>(a.first||9999)-(b.first||9999),group:(a,b)=>a.group.localeCompare(b.group)||a.en.localeCompare(b.en)}[SORT];
+  rows.sort(cmp);
+  $('#main').innerHTML=`<div class="stats">
+    <div class="stat"><b>${SPECIES.species.length}</b>species photographed</div>
+    <div class="stat"><b>${SPECIES.photos.toLocaleString()}</b>sorted photos</div>
+    <div class="stat" style="cursor:pointer" onclick="show('check')"><b>${SPECIES.check.toLocaleString()}</b>to check</div>
+    <div class="stat"><b>${SPECIES.noanimal.toLocaleString()}</b>without animals</div></div>
+   <div class="groupchips"><span class="chip ${GROUP?'':'on'}" onclick="GROUP='';drawSpeciesTable()">All</span>${groups.map(g=>`<span class="chip ${g===GROUP?'on':''}" onclick="GROUP='${esc(g)}';drawSpeciesTable()">${esc(g)}</span>`).join('')}</div>
+   <table><thead><tr><th onclick="SORT='en';drawSpeciesTable()">English</th><th onclick="SORT='af';drawSpeciesTable()">Afrikaans</th><th>Scientific name</th><th onclick="SORT='group';drawSpeciesTable()">Group</th><th onclick="SORT='first';drawSpeciesTable()">Years</th><th onclick="SORT='n';drawSpeciesTable()" style="text-align:right">Photos</th></tr></thead>
+   <tbody>${rows.map(s=>`<tr onclick="findSpecies('${esc(s.en).replace(/'/g,"\\'")}')"><td>${esc(s.en)}</td><td>${esc(s.af)}</td><td class="sci">${esc(s.sci)}</td><td>${esc(s.group)}</td><td>${s.first?(s.first===s.last?s.first:s.first+' – '+s.last):''}</td><td class="n">${s.n.toLocaleString()}</td></tr>`).join('')}</tbody></table>
+   <p class="muted small">Click a column title to sort; click an animal to see its photos.</p>`;
+}
+/* ---------------- general */
+async function refresh(){await post('/api/refresh');await new Promise(r=>setTimeout(r,300));await waitReady();CHECK=await get('/api/check');CI=0;RESULTS=[];show(TAB);toast('Library read again')}
+async function quit(){await post('/api/quit');document.body.innerHTML='<div class="loading big">The Wildlife Library window is closed. You can close this browser tab.</div>'}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT') return;
+  if($('#view').classList.contains('show')){
+    if(e.key==='Escape') closeView();
+    if(e.key==='ArrowRight'){VI=Math.min(RESULTS.length-1,VI+1);drawView()}
+    if(e.key==='ArrowLeft'){VI=Math.max(0,VI-1);drawView()}
+    return;
+  }
+  if(TAB==='check'&&CHECK.length){
+    const p=CHECK[CI];
+    if(['1','2','3'].includes(e.key)&&p.guesses[+e.key-1]) moveCheck(p.guesses[+e.key-1].en);
+    if(e.key==='ArrowRight'){CI++;drawCheck()}
+    if(e.key==='ArrowLeft'){CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()}
+  }
+});
+setInterval(()=>fetch('/api/hello').catch(()=>{}),60000);
+start();
+</script></body></html>
+"""
+
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--app":
+    if len(sys.argv) > 1 and sys.argv[1] == "--viewer":
+        viewer_main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--app":
         # Wildlife Sorter app: --app STATUS_FILE folder [folder ...]
         try:
             app_main(sys.argv[3:], sys.argv[2])
