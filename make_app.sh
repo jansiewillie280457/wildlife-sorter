@@ -24,8 +24,10 @@ sed "s|__PROGRAM_FOLDER__|$ESCAPED_DIR|" WildlifeSorter.applescript > "$TMPDIR/W
 APP="$HOME/Desktop/Wildlife Sorter.app"
 NEWAPP="$TMPDIR/Wildlife Sorter.app"
 rm -rf "$NEWAPP"
-# -s: a stay-open app, so it takes more dropped folders while it is sorting
-if osacompile -s -o "$NEWAPP" "$TMPDIR/WildlifeSorter.applescript"; then
+# An older Wildlife Sorter window that is still open (or hanging) is closed first. Sorting that is
+# busy carries on - it runs by itself, not in the app.
+pkill -9 -f "Wildlife Sorter.app/Contents/MacOS/" 2>/dev/null
+if osacompile -o "$NEWAPP" "$TMPDIR/WildlifeSorter.applescript"; then
   rm -rf "$APP" && mv "$NEWAPP" "$APP"
   echo
   echo "=== Done! The 'Wildlife Sorter' app is now on your Desktop. ==="

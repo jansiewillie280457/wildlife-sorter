@@ -14,6 +14,7 @@ Drop your "Wildlife Library" folder onto the app (or open "My Wildlife Photos").
 A window opens in your web browser: Check me, Find photos, Species list.
 
 While it is sorting you can drop more folders on the app - they are added to the list.
+Double-click the app while it sorts to see how far it is, or to stop it.
 
 Your originals are never changed. Press Stop any time; drop the folder again to carry on.
 

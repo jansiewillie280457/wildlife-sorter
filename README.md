@@ -17,7 +17,7 @@ then remembered). Every animal has one folder, holding its photos from all years
 
 - Your originals are never changed. The copies need as much free space as the photos.
 - Press Stop any time; drop the same folder again later and it carries on.
-- **While it sorts you can drop more folders on the app** (or one at a time, whenever you like): they are added to the list and sorted next. You can carry on with other work.
+- **While it sorts you can drop more folders on the app** (or one at a time, whenever you like): they are added to the list and sorted next. You can carry on with other work - no window stays open. Double-click the app to see how far it is, or to stop.
 - Same file name from another year gets the year added, e.g. IMG_0001 (2007). RAW+JPG pairs stay together.
 - Dropping a folder again: **Carry on** (only new photos) or **Sort again** (replace its earlier copies).
 - Older "<year> - Sorted" folders: drop them on the app to merge them into the library.
