@@ -771,6 +771,9 @@ def tidy_library(lib, species_csv=None):
         os.remove(applying)
 
 
+_MODELS = {}      # AI models kept loaded between the folders of a queue
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sort wildlife photos into species folders.")
     ap.add_argument("sources", nargs="*", help="Folder(s) with photos")
@@ -793,6 +796,8 @@ def main(argv=None):
     ap.add_argument("--name-tag", help="Added to a file name that already exists (e.g. the year).")
     ap.add_argument("--region", choices=list(REGIONS),
                     help="Only consider animals of this area. If left out you are asked (on a Mac).")
+    ap.add_argument("--progress-offset", type=int, default=0, help=argparse.SUPPRESS)
+    ap.add_argument("--progress-total", type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
 
     def report(text):
@@ -869,15 +874,25 @@ def main(argv=None):
     if not exif:
         print("WARNING: exiftool not found - photos will be sorted but keywords not added.")
 
-    clf = Classifier(args.model, labels, HERE / "cache")
+    # Keep the AI models loaded between the folders of a queue (saves a minute per folder)
+    ckey = (args.model, region, args.species)
+    if _MODELS.get("clf_key") == ckey:
+        clf = _MODELS["clf"]
+    else:
+        clf = Classifier(args.model, labels, HERE / "cache")
+        _MODELS.update(clf=clf, clf_key=ckey)
     report(f"LOADING 0 {len(todo)}")
-    try:
-        detector = AnimalDetector(HERE / "cache", clf.device)
-        detector_problem = ""
-    except Exception as e:
-        print(f"WARNING: MegaDetector not available ({e}) - using the old method.")
-        detector = None
-        detector_problem = f"{type(e).__name__}: {e}"[:200]
+    if "detector" in _MODELS:
+        detector, detector_problem = _MODELS["detector"], _MODELS["detector_problem"]
+    else:
+        try:
+            detector = AnimalDetector(HERE / "cache", clf.device)
+            detector_problem = ""
+        except Exception as e:
+            print(f"WARNING: MegaDetector not available ({e}) - using the old method.")
+            detector = None
+            detector_problem = f"{type(e).__name__}: {e}"[:200]
+        _MODELS.update(detector=detector, detector_problem=detector_problem)
 
     new_log = not log_path.exists()
     log_f = open(log_path, "a", newline="", encoding="utf-8")
@@ -992,11 +1007,13 @@ def main(argv=None):
             n += len(items)
             log_f.flush()
             rate = n / max(time.time() - start, 1e-6)
-            left = (len(todo) - n) / rate if rate else 0
+            grand = max(args.progress_total, args.progress_offset + len(todo))
+            done_all = args.progress_offset + n
+            left = (grand - done_all) / rate if rate else 0
             eta = f"{int(left // 3600)}h {int(left % 3600 // 60)}m"
             print(f"\r{n}/{len(todo)} photos  |  {rate:.1f} per second  |  "
                   f"about {eta} left   ", end="", flush=True)
-            report(f"RUN {n} {len(todo)} {eta}")
+            report(f"RUN {done_all} {grand} {eta}")
     except KeyboardInterrupt:
         print("\nStopped. Run again to carry on where you left off.")
     finally:
@@ -1086,13 +1103,100 @@ def _save_settings(settings):
         pass
 
 
+def _drive_of(p):
+    """Name of the external drive a path is on, or None for this Mac itself (incl. iCloud Drive)."""
+    try:
+        parts = Path(p).resolve().parts
+    except Exception:
+        parts = Path(p).parts
+    return parts[2] if len(parts) > 2 and parts[1] == "Volumes" else None
+
+
+def _drive_label(p):
+    d = _drive_of(p)
+    return f'the external drive "{d}"' if d else "this Mac (iCloud Drive)"
+
+
+def _move_library(old, new):
+    """Move everything in the old library into the new one (e.g. from the Mac to the external drive)."""
+    old, new = Path(old), Path(new)
+    new.mkdir(parents=True, exist_ok=True)
+    files = [Path(r) / f for r, _, fs in os.walk(old) for f in fs if f != ".DS_Store"]
+    for k, f in enumerate(files, 1):
+        d = new / f.relative_to(old)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        if d.exists() and f.suffix.lower() != ".csv":
+            d = _merge_target(d.parent, f, "moved")
+        if f.suffix.lower() == ".csv" and d.exists():     # two lists: add the rows of the old one
+            with open(f, encoding="utf-8") as src_f, open(d, "a", encoding="utf-8") as dst_f:
+                next(src_f, None)
+                dst_f.write(src_f.read())
+            os.remove(f)
+        else:
+            shutil.move(str(f), str(d))
+    for csv_file in new.glob("*.csv"):                    # the lists now point to the new place
+        try:
+            t = csv_file.read_text(encoding="utf-8")
+            csv_file.write_text(t.replace(str(old.resolve()), str(new.resolve())).replace(str(old), str(new)),
+                                encoding="utf-8")
+        except Exception:
+            pass
+    for root, dirs, fs in os.walk(old, topdown=False):
+        for f in fs:
+            if f == ".DS_Store":
+                try:
+                    os.remove(os.path.join(root, f))
+                except OSError:
+                    pass
+        try:
+            os.rmdir(root)
+        except OSError:
+            pass
+    return len(files)
+
+
 def get_library(near_folder):
-    """The one Wildlife Library. First time: created next to the dropped folder."""
+    """The one Wildlife Library. First time: created next to the dropped folder. When the photos
+    are on another drive than the library, ask where the sorted copies should go."""
     settings = _load_settings()
     here_lib = Path(near_folder).parent / "Wildlife Library"
     lib = Path(settings["library"]) if settings.get("library") else None
+
+    def use(new_lib):
+        new_lib.mkdir(parents=True, exist_ok=True)
+        settings["library"] = str(new_lib.resolve())
+        _save_settings(settings)
+        return new_lib
+
     if lib is not None and lib.exists():
-        return lib
+        if _drive_of(near_folder) == _drive_of(lib):
+            return lib
+        # the photos are on another drive than the library
+        if (here_lib / LOG_NAME).exists():
+            ans = ask(f"These photos are on {_drive_label(near_folder)}, and there is a Wildlife Library "
+                      f"there:\n{here_lib}\n\nUse that library?",
+                      ["Cancel", "Library on the Mac", "Use this library"], "Use this library", "Cancel")
+            if not ans:
+                return None
+            return lib if ans == "Library on the Mac" else use(here_lib)
+        ans = ask(f"These photos are on {_drive_label(near_folder)}, but your Wildlife Library is on "
+                  f"{_drive_label(lib)}:\n{lib}\n\nWhere should the sorted photos go?\n\n"
+                  f"On the drive: a Wildlife Library is made next to your photos:\n{here_lib}",
+                  ["Cancel", "Library on the Mac", "On the drive"], "On the drive", "Cancel")
+        if not ans:
+            return None
+        if ans == "Library on the Mac":
+            return lib
+        n_old = sum(1 for r, _, fs in os.walk(lib) for f in fs
+                    if Path(f).suffix.lower() in PHOTO_EXTS | RAW_EXTS)
+        if n_old:
+            mv = ask(f"Your library on {_drive_label(lib)} already holds {n_old} photos.\n\n"
+                     "Move them to the new library on the drive, so all your animals are together in "
+                     "one place? (They are copies - your original photos are not touched.)",
+                     ["Leave them", "Move them"], "Move them")
+            if mv == "Move them":
+                _move_library(lib, here_lib)
+        return use(here_lib)
     if lib is not None and not lib.exists():
         ans = ask(f"Your Wildlife Library was here:\n{lib}\n\nbut it cannot be found (is the drive "
                   f"connected?).\n\nStart a new library here instead?\n{here_lib}",
@@ -1103,10 +1207,7 @@ def get_library(near_folder):
                   ["Cancel", "OK"], "OK", "Cancel")
     if not ans:
         return None
-    here_lib.mkdir(parents=True, exist_ok=True)
-    settings["library"] = str(here_lib.resolve())
-    _save_settings(settings)
-    return here_lib
+    return use(here_lib)
 
 
 def _forget_folder(lib, folder):
@@ -1307,6 +1408,109 @@ def start_viewer_in_background():
                      start_new_session=True)
 
 
+
+# ----------------------------------------------------------------------------- queue
+def _has_photos_directly(folder):
+    try:
+        return any(f.is_file() and f.suffix.lower() in PHOTO_EXTS | RAW_EXTS for f in folder.iterdir())
+    except OSError:
+        return False
+
+
+def _subfolders(folder):
+    out = []
+    try:
+        for d in sorted(folder.iterdir(), key=lambda x: x.name.lower()):
+            if (d.is_dir() and not d.name.startswith(".") and d.name != "Wildlife Library"
+                    and " - Sorted" not in d.name
+                    and not d.name.endswith((".photoslibrary", ".lrlibrary", ".lrdata"))
+                    and not _in_library(d)):
+                out.append(d)
+    except OSError:
+        pass
+    return out
+
+
+def _count_todo(folder, lib):
+    """Roughly how many photos of this folder are not in the library yet (RAW+JPG pairs count once)."""
+    done = read_log(Path(lib) / LOG_NAME)
+    seen = set()
+    for p in find_photos([folder], Path(lib)):
+        if str(p) in done:
+            continue
+        seen.add((str(p.parent), p.stem.lower()))
+    return len(seen)
+
+
+def app_queue(folders, status_file):
+    """Several folders: ask everything first, then sort them one after another, unattended."""
+    lib = get_library(folders[0])
+    if lib is None:
+        return ["Nothing was sorted."], None
+    names = [f.name for f in folders]
+    shown = "\n".join("-  " + n for n in names[:14]) + (f"\n-  ... and {len(names) - 14} more" if len(names) > 14 else "")
+    go = ask(f"Sort these {len(folders)} folders into your Wildlife Library, one after the other?\n\n{shown}\n\n"
+             "This can take many hours - you can leave the Mac to it (also overnight). It stays awake "
+             "while sorting. If it goes to sleep anyway (lid closed), it simply carries on when you "
+             "open it again. Folders that were sorted before carry on where they stopped.\n\n"
+             "Your original photos are not changed.",
+             ["Cancel", "Sort all"], "Sort all", "Cancel")
+    if not go:
+        return ["Nothing was sorted."], None
+    ok, picked = _osa('return (choose from list {"Kruger Park - for all folders", '
+                      '"Kgalagadi - for all folders", "All of southern Africa - for all folders", '
+                      '"Let me choose for each folder"} with title "Wildlife Sorter - Region" '
+                      'with prompt "Where were these photos taken?" '
+                      'default items {"Let me choose for each folder"}) as text')
+    if not ok or not picked or picked == "false":
+        return ["Nothing was sorted."], None
+    regions = {}
+    if picked.startswith("Kruger"):
+        regions = {f: "kruger" for f in folders}
+    elif picked.startswith("Kgalagadi"):
+        regions = {f: "kgalagadi" for f in folders}
+    elif picked.startswith("All of"):
+        regions = {f: "all" for f in folders}
+    else:
+        for f in folders:                       # all questions now, so the night is unattended
+            r = ask_region([f.name])
+            if r is None:
+                return ["Nothing was sorted."], None
+            regions[f] = r
+
+    _set_status(status_file, "FINDING")
+    counts = {f: _count_todo(f, lib) for f in folders}
+    grand = sum(counts.values())
+    results, offset, t0 = [], 0, time.time()
+    for f in folders:
+        if counts[f] == 0:
+            results.append(f"{f.name}: already in the library.")
+            continue
+        argv = [str(f), str(lib), "--status-file", status_file, "--name-tag", f.name,
+                "--region", regions[f], "--progress-offset", str(offset), "--progress-total", str(grand)]
+        try:
+            main(argv)
+            text = _read_status(status_file)
+            first = text.split("\n")[1].strip() if text.startswith("DONE") and "\n" in text else "finished."
+            results.append(f"{f.name}: {first}")
+        except SystemExit as e:
+            results.append(f"{f.name}: {e}")
+        except Exception as e:                  # one bad folder must not stop the night
+            results.append(f"{f.name}: problem - {type(e).__name__}: {e}"[:300])
+        offset += counts[f]
+    hours = (time.time() - t0) / 3600
+    results.insert(0, f"Sorted {len(folders)} folders in {int(hours)}h {int(hours % 1 * 60)}m.")
+    return results, lib
+
+
+def _keep_awake():
+    try:
+        subprocess.Popen(["caffeinate", "-ims", "-w", str(os.getpid())],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
 def app_main(paths, status_file):
     paths = [Path(p) for p in paths if Path(p).is_dir()]
     if not paths:
@@ -1328,9 +1532,29 @@ def app_main(paths, status_file):
                        "-  find photos (English or Afrikaans names)\n"
                        "-  see your species list\n\n"
                        "Click Close here - the library stays open in the browser.")
-    for p in [p for p in paths if not is_sorted_folder(p)]:
-        text, out = app_sort(p, status_file)
+    _keep_awake()
+    photo_dirs = [p for p in paths if not is_sorted_folder(p)]
+    # A folder with only sub-folders in it (e.g. all the years): offer to sort each one separately
+    jobs = []
+    for p in photo_dirs:
+        subs = _subfolders(p)
+        if len(subs) >= 2 and not _has_photos_directly(p):
+            shown = ", ".join(d.name for d in subs[:8]) + (" ..." if len(subs) > 8 else "")
+            how = ask(f'"{p.name}" contains {len(subs)} folders:\n{shown}\n\n'
+                      "Sort each of these folders separately (one after the other), or everything "
+                      "as one folder?", ["Cancel", "As one folder", "Each folder"], "Each folder", "Cancel")
+            if not how:
+                continue
+            jobs += subs if how == "Each folder" else [p]
+        else:
+            jobs.append(p)
+    if len(jobs) == 1:
+        text, out = app_sort(jobs[0], status_file)
         results.append(text)
+        open_path = out or open_path
+    elif jobs:
+        texts, out = app_queue(jobs, status_file)
+        results += texts
         open_path = out or open_path
     merge = [p for p in paths if is_sorted_folder(p)]
     if merge:
