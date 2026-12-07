@@ -1285,10 +1285,15 @@ def app_sort(folder, status_file):
     try:
         main(argv)
     except SystemExit as e:
+        mark_folder(folder, lib)
         return f"{name}: {e}", None
+    left = mark_folder(folder, lib)
     text = _read_status(status_file)
     text = text.split("\n", 1)[1].strip() if text.startswith("DONE") else "finished."
-    return f"{name}  ->  Wildlife Library:\n{text}", lib
+    tag = ("\n\nThe folder now has a green \"Sorted\" tag in Finder." if left == 0 else
+           f"\n\n{left} photos still to do - the folder has an orange \"Partly sorted\" tag in Finder."
+           if left else "")
+    return f"{name}  ->  Wildlife Library:\n{text}{tag}", lib
 
 
 def _merge_target(dest_dir, src_file, tag):
@@ -1442,6 +1447,38 @@ def _count_todo(folder, lib):
     return len(seen)
 
 
+
+# ----------------------------------------------------------------------------- Finder tags
+TAG_DONE, TAG_PART = "Sorted", "Partly sorted"
+_TAG_ATTR = "com.apple.metadata:_kMDItemUserTags"
+
+
+def _read_tags(folder):
+    import plistlib
+    try:
+        r = subprocess.run(["xattr", "-px", _TAG_ATTR, str(folder)], capture_output=True, text=True)
+        if r.returncode != 0:
+            return []
+        return plistlib.loads(bytes.fromhex("".join(r.stdout.split())))
+    except Exception:
+        return []
+
+
+def mark_folder(folder, lib):
+    """Put a coloured Finder tag on a photo folder: green 'Sorted' when every photo is in the
+    library, orange 'Partly sorted' otherwise. The person's own tags are kept."""
+    import plistlib
+    try:
+        left = _count_todo(Path(folder), lib)
+        tags = [t for t in _read_tags(folder) if t.split("\n")[0] not in (TAG_DONE, TAG_PART)]
+        tags.append(f"{TAG_DONE}\n2" if left == 0 else f"{TAG_PART}\n7")   # 2 = green, 7 = orange
+        data = plistlib.dumps(tags, fmt=plistlib.FMT_BINARY).hex()
+        subprocess.run(["xattr", "-wx", _TAG_ATTR, data, str(folder)], capture_output=True)
+        return left
+    except Exception as e:
+        print(f"Could not tag {folder}: {e}")
+        return None
+
 def app_queue(folders, status_file):
     """Several folders: ask everything first, then sort them one after another, unattended."""
     lib = get_library(folders[0])
@@ -1484,7 +1521,8 @@ def app_queue(folders, status_file):
     results, offset, t0 = [], 0, time.time()
     for f in folders:
         if counts[f] == 0:
-            results.append(f"{f.name}: already in the library.")
+            mark_folder(f, lib)
+            results.append(f"{f.name}: already in the library.  (green tag)")
             continue
         argv = [str(f), str(lib), "--status-file", status_file, "--name-tag", f.name,
                 "--region", regions[f], "--progress-offset", str(offset), "--progress-total", str(grand)]
@@ -1497,10 +1535,23 @@ def app_queue(folders, status_file):
             results.append(f"{f.name}: {e}")
         except Exception as e:                  # one bad folder must not stop the night
             results.append(f"{f.name}: problem - {type(e).__name__}: {e}"[:300])
+        mark_folder(f, lib)
         offset += counts[f]
+        if _STOP["now"]:
+            results.append("Stopped - drop the folders again later to carry on.")
+            break
     hours = (time.time() - t0) / 3600
     results.insert(0, f"Sorted {len(folders)} folders in {int(hours)}h {int(hours % 1 * 60)}m.")
     return results, lib
+
+
+_STOP = {"now": False}
+
+
+def _on_stop(signum, frame):
+    """The app's Stop button: finish the current photo, tag the folder, then stop."""
+    _STOP["now"] = True
+    raise KeyboardInterrupt
 
 
 def _keep_awake():
@@ -1533,6 +1584,11 @@ def app_main(paths, status_file):
                        "-  see your species list\n\n"
                        "Click Close here - the library stays open in the browser.")
     _keep_awake()
+    try:
+        import signal
+        signal.signal(signal.SIGTERM, _on_stop)
+    except Exception:
+        pass
     photo_dirs = [p for p in paths if not is_sorted_folder(p)]
     # A folder with only sub-folders in it (e.g. all the years): offer to sort each one separately
     jobs = []
