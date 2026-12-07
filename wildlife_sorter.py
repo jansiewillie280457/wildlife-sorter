@@ -2175,7 +2175,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "3"
+VIEWER_VERSION = "4"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2529,6 +2529,52 @@ class PhotoLibrary:
             return True, "Moved to the Trash (your original photo is still safe)."
 
 
+def _delete_all_check(self):
+    """Put ALL the Check me copies in the Trash at once (their originals are not touched).
+    The log keeps them as 'deleted', so sorting the folder again does not bring them back."""
+    try:
+        import fcntl
+        fh = open(HERE / "_recheck.lock", "a")
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fh.close()
+    except OSError:
+        return False, "The AI is still looking again at the Check me photos - wait until it has finished."
+    with self.lock:
+        items = [e for e in self.entries if e["kind"] == "check" and not e.get("gone")]
+        done, folders = 0, set()
+        for k in range(0, len(items), 100):
+            chunk = items[k:k + 100]
+            files = []
+            for e in chunk:
+                fs = [f for f in [e["path"]] + e["companions"] if f.exists()]
+                fs += [f.with_suffix(".xmp") for f in fs
+                       if f.suffix.lower() in RAW_EXTS and f.with_suffix(".xmp").exists()]
+                files += fs
+            if not files:
+                continue
+            names = ", ".join('POSIX file "' + str(f).replace("\\", "\\\\").replace('"', '\\"') + '"'
+                              for f in files)
+            r = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete {{{names}}}'],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                return False, (f"{done} photos went to the Trash, then it stopped: "
+                               + r.stderr.strip()[:200])
+            for e in chunk:
+                for f in [e["path"]] + e["companions"]:
+                    add_correction(self.lib, f, "", None, "deleted")
+                folders.add(e["path"].parent)
+                e["gone"] = True
+                done += 1
+        for d in folders:
+            self._remove_empty(d)
+    return True, (f"{done} Check me photos are in the Trash. Your original photos are not touched.\n"
+                  "Sorting those folders again will not bring them back. Changed your mind? "
+                  "Take them out of the Trash before you empty it.")
+
+
+PhotoLibrary.delete_all_check = _delete_all_check
+
+
 def _change_keywords(self, path, remove, add):
     """Take keywords off and put others on, in one go."""
     args = []
@@ -2672,6 +2718,9 @@ def viewer_main():
                     ok, res = photos.add_animal(body.get("group", ""), body.get("en", ""),
                                                 body.get("af", ""), body.get("sci", ""))
                     self._send({"ok": ok, "label": res} if ok else {"ok": False, "message": res})
+                elif path == "/api/delete_all_check":
+                    ok, msg = photos.delete_all_check()
+                    self._send({"ok": ok, "message": msg})
                 elif path == "/api/delete":
                     ok, msg = photos.delete(int(body["id"]))
                     self._send({"ok": ok, "message": msg})
@@ -2902,6 +2951,7 @@ function drawCheck(){
        <button class="btn" onclick="CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()">&larr; Back</button></div>
      <div class="row"><button class="btn warn" onclick="delCheck()">Delete this copy</button></div>
      <hr>
+     <div class="row"><button class="btn warn" onclick="delAllCheck()" title="When you have worked through them: the rest is rubbish">Delete all ${CHECK.length} Check me photos that are left</button></div>
      <div class="row"><button class="btn" onclick="recheck()" title="The AI looks again at all the Check me photos (not the others)">Let the AI look again at all ${CHECK.length} Check me photos</button></div>
      <p class="muted small" style="margin-top:16px">${esc(p.name)}${p.raw.length?' <span class="tag">+'+p.raw.join(', ')+'</span>':''}<br>
      Keys: <b>1</b> <b>2</b> <b>3</b> pick a guess &middot; <b>&rarr;</b> skip &middot; <b>&larr;</b> back</p>
@@ -2941,6 +2991,15 @@ function askNew(typed,then){
       $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('')}
     then(r.label);
   };
+}
+async function delAllCheck(){
+  if(!confirm('Put ALL '+CHECK.length+' photos that are still in Check me in the Trash?\n\n'
+    +'Only the copies in your Wildlife Library - your original photos are not touched.\n'
+    +'Sorting those folders again will not bring them back.')) return;
+  if(!confirm('Sure? '+CHECK.length+' Check me photos go to the Trash.')) return;
+  $('#main').innerHTML='<div class="loading big">Putting the Check me photos in the Trash...</div>';
+  const r=await post('/api/delete_all_check');
+  alert(r.message); await refresh();
 }
 async function delCheck(){
   if(!confirm('Put this copy in the Trash?\n\nYour original photo is not touched.'))return;
