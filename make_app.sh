@@ -24,7 +24,8 @@ sed "s|__PROGRAM_FOLDER__|$ESCAPED_DIR|" WildlifeSorter.applescript > "$TMPDIR/W
 APP="$HOME/Desktop/Wildlife Sorter.app"
 NEWAPP="$TMPDIR/Wildlife Sorter.app"
 rm -rf "$NEWAPP"
-if osacompile -o "$NEWAPP" "$TMPDIR/WildlifeSorter.applescript"; then
+# -s: a stay-open app, so it takes more dropped folders while it is sorting
+if osacompile -s -o "$NEWAPP" "$TMPDIR/WildlifeSorter.applescript"; then
   rm -rf "$APP" && mv "$NEWAPP" "$APP"
   echo
   echo "=== Done! The 'Wildlife Sorter' app is now on your Desktop. ==="

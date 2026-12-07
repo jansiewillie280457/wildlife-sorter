@@ -27,6 +27,7 @@ import queue
 import re
 import shutil
 import subprocess
+import traceback
 import sys
 import threading
 import time
@@ -1479,6 +1480,30 @@ def mark_folder(folder, lib):
         print(f"Could not tag {folder}: {e}")
         return None
 
+def _ask_regions(folders):
+    """Region for each folder: one choice for all, or asked per folder (all questions up front)."""
+    ok, picked = _osa('return (choose from list {"Kruger Park - for all folders", '
+                      '"Kgalagadi - for all folders", "All of southern Africa - for all folders", '
+                      '"Let me choose for each folder"} with title "Wildlife Sorter - Region" '
+                      'with prompt "Where were these photos taken?" '
+                      'default items {"Let me choose for each folder"}) as text')
+    if not ok or not picked or picked == "false":
+        return None
+    if picked.startswith("Kruger"):
+        return {f: "kruger" for f in folders}
+    if picked.startswith("Kgalagadi"):
+        return {f: "kgalagadi" for f in folders}
+    if picked.startswith("All of"):
+        return {f: "all" for f in folders}
+    regions = {}
+    for f in folders:                           # all questions now, so the night is unattended
+        r = ask_region([f.name])
+        if r is None:
+            return None
+        regions[f] = r
+    return regions
+
+
 def app_queue(folders, status_file):
     """Several folders: ask everything first, then sort them one after another, unattended."""
     lib = get_library(folders[0])
@@ -1490,59 +1515,157 @@ def app_queue(folders, status_file):
              "This can take many hours - you can leave the Mac to it (also overnight). It stays awake "
              "while sorting. If it goes to sleep anyway (lid closed), it simply carries on when you "
              "open it again. Folders that were sorted before carry on where they stopped.\n\n"
+             + ("While it sorts you can drop more folders on Wildlife Sorter - they are added to the list.\n\n"
+                if _RUNNER.get("ran") else "") +
              "Your original photos are not changed.",
              ["Cancel", "Sort all"], "Sort all", "Cancel")
     if not go:
         return ["Nothing was sorted."], None
-    ok, picked = _osa('return (choose from list {"Kruger Park - for all folders", '
-                      '"Kgalagadi - for all folders", "All of southern Africa - for all folders", '
-                      '"Let me choose for each folder"} with title "Wildlife Sorter - Region" '
-                      'with prompt "Where were these photos taken?" '
-                      'default items {"Let me choose for each folder"}) as text')
-    if not ok or not picked or picked == "false":
+    regions = _ask_regions(folders)
+    if regions is None:
         return ["Nothing was sorted."], None
-    regions = {}
-    if picked.startswith("Kruger"):
-        regions = {f: "kruger" for f in folders}
-    elif picked.startswith("Kgalagadi"):
-        regions = {f: "kgalagadi" for f in folders}
-    elif picked.startswith("All of"):
-        regions = {f: "all" for f in folders}
-    else:
-        for f in folders:                       # all questions now, so the night is unattended
-            r = ask_region([f.name])
-            if r is None:
-                return ["Nothing was sorted."], None
-            regions[f] = r
+    return _run_jobs([[f, regions[f]] for f in folders], lib, status_file), lib
 
+
+def _run_jobs(jobs, lib, status_file, done_already=0):
+    """Sort [folder, region] jobs one after another. Folders dropped on the app while it is busy
+    are picked up between folders (see _pick_up_added). Returns one line per folder."""
     _set_status(status_file, "FINDING")
-    counts = {f: _count_todo(f, lib) for f in folders}
-    grand = sum(counts.values())
-    results, offset, t0 = [], 0, time.time()
-    for f in folders:
-        if counts[f] == 0:
-            mark_folder(f, lib)
-            results.append(f"{f.name}: already in the library.  (green tag)")
-            continue
-        argv = [str(f), str(lib), "--status-file", status_file, "--name-tag", f.name,
-                "--region", regions[f], "--progress-offset", str(offset), "--progress-total", str(grand)]
-        try:
-            main(argv)
-            text = _read_status(status_file)
-            first = text.split("\n")[1].strip() if text.startswith("DONE") and "\n" in text else "finished."
-            results.append(f"{f.name}: {first}")
-        except SystemExit as e:
-            results.append(f"{f.name}: {e}")
-        except Exception as e:                  # one bad folder must not stop the night
-            results.append(f"{f.name}: problem - {type(e).__name__}: {e}"[:300])
-        mark_folder(f, lib)
-        offset += counts[f]
+    counts = {}
+    for f, _ in jobs:
+        counts[f] = _count_todo(f, lib)
+    grand = done_already + sum(counts.values())
+    results, offset, t0, i, n_folders = [], done_already, time.time(), 0, 0
+    while True:
+        while i < len(jobs):
+            f, region = jobs[i]
+            i += 1
+            n_folders += 1
+            if counts[f] == 0:
+                mark_folder(f, lib)
+                results.append(f"{f.name}: already in the library.  (green tag)")
+            else:
+                argv = [str(f), str(lib), "--status-file", status_file, "--name-tag", f.name,
+                        "--region", region, "--progress-offset", str(offset), "--progress-total", str(grand)]
+                try:
+                    main(argv)
+                    text = _read_status(status_file)
+                    first = text.split("\n")[1].strip() if text.startswith("DONE") and "\n" in text else "finished."
+                    results.append(f"{f.name}: {first}")
+                except SystemExit as e:
+                    results.append(f"{f.name}: {e}")
+                except KeyboardInterrupt:
+                    _STOP["now"] = True
+                    results.append(f"{f.name}: stopped.")
+                except Exception as e:              # one bad folder must not stop the night
+                    results.append(f"{f.name}: problem - {type(e).__name__}: {e}"[:300])
+                mark_folder(f, lib)
+                offset += counts[f]
+            if _STOP["now"]:
+                break
+            grand += _pick_up_added(jobs, counts, lib, status_file)
         if _STOP["now"]:
-            results.append("Stopped - drop the folders again later to carry on.")
+            waiting = len(jobs) - i + len(_take_added(lock=True))
+            results.append("Stopped - drop the folders again later to carry on."
+                           + (f"  ({waiting} folders on the list were not started.)" if waiting else ""))
             break
+        added = _pick_up_added(jobs, counts, lib, status_file)
+        if not added and i >= len(jobs):
+            break
+        grand += added
     hours = (time.time() - t0) / 3600
-    results.insert(0, f"Sorted {len(folders)} folders in {int(hours)}h {int(hours % 1 * 60)}m.")
-    return results, lib
+    if n_folders > 1:
+        results.insert(0, f"Sorted {n_folders} folders in {int(hours)}h {int(hours % 1 * 60)}m.")
+    return results
+
+
+# ----------------------------------------------------------------------------- drop while busy
+# The app hands every drop to a new copy of this program. The first one holds _runner.lock and
+# sorts; a copy started while it is busy asks its questions, puts its folders in
+# _more_folders.jsonl and stops. The sorting copy picks them up between folders.
+RUNNER_LOCK = HERE / "_runner.lock"
+RUNNER_PID = HERE / "_runner.pid"
+ADDED_FILE = HERE / "_more_folders.jsonl"
+ADDED_LOCK = HERE / "_more_folders.lock"
+_RUNNER = {"fh": None}
+
+
+def _become_runner():
+    """True when this copy is now the one that sorts (no other copy is sorting)."""
+    import fcntl
+    fh = open(RUNNER_LOCK, "a")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return False
+    _RUNNER["fh"] = fh
+    _RUNNER["ran"] = True
+    try:
+        RUNNER_PID.write_text(str(os.getpid()))
+    except OSError:
+        pass
+    return True
+
+
+def _stop_being_runner():
+    fh = _RUNNER.get("fh")
+    if fh:
+        try:
+            if RUNNER_PID.read_text().strip() == str(os.getpid()):
+                RUNNER_PID.unlink()
+        except OSError:
+            pass
+        fh.close()                  # releases the lock: a copy waiting with new folders may take over
+        _RUNNER["fh"] = None
+
+
+class _AddedLock:
+    def __enter__(self):
+        import fcntl
+        self.fh = open(ADDED_LOCK, "a")
+        fcntl.flock(self.fh, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        self.fh.close()
+
+
+def _take_added(lock=False):
+    """Read and empty the list of folders dropped while busy -> [[Path, region], ...]."""
+    if lock:
+        with _AddedLock():
+            return _take_added()
+    try:
+        lines = ADDED_FILE.read_text(encoding="utf-8").splitlines()
+        ADDED_FILE.unlink()
+    except OSError:
+        return []
+    out, seen = [], set()
+    for ln in lines:
+        try:
+            d = json.loads(ln)
+            if d["folder"] not in seen:          # the same folder dropped twice: sort it once
+                seen.add(d["folder"])
+                out.append([Path(d["folder"]), d.get("region") or "all"])
+        except Exception:
+            pass
+    return out
+
+
+def _pick_up_added(jobs, counts, lib, status_file):
+    """Add folders dropped while busy to the end of the list; returns how many photos that adds."""
+    new = _take_added(lock=True)
+    pending = {str(f) for f, _ in jobs}
+    photos = 0
+    for f, region in new:
+        if str(f) in pending or not f.is_dir():
+            continue
+        pending.add(str(f))
+        jobs.append([f, region])
+        counts[f] = _count_todo(f, lib)
+        photos += counts[f]
+    return photos
 
 
 _STOP = {"now": False}
@@ -1562,10 +1685,132 @@ def _keep_awake():
         pass
 
 
-def app_main(paths, status_file):
+def _expand(photo_dirs):
+    """A folder with only sub-folders in it (e.g. all the years): offer to sort each one separately."""
+    jobs = []
+    for p in photo_dirs:
+        subs = _subfolders(p)
+        if len(subs) >= 2 and not _has_photos_directly(p):
+            shown = ", ".join(d.name for d in subs[:8]) + (" ..." if len(subs) > 8 else "")
+            how = ask(f'"{p.name}" contains {len(subs)} folders:\n{shown}\n\n'
+                      "Sort each of these folders separately (one after the other), or everything "
+                      "as one folder?", ["Cancel", "As one folder", "Each folder"], "Each folder", "Cancel")
+            if not how:
+                continue
+            jobs += subs if how == "Each folder" else [p]
+        else:
+            jobs.append(p)
+    return jobs
+
+
+def app_add(paths, status_file):
+    """Dropped while another copy is sorting: ask the questions now, then put the folders on its list.
+    If that copy has just finished, sort them here instead."""
+    lib_paths = [p for p in paths if _in_library(p)]
+    if lib_paths:
+        start_viewer_in_background()
+    if any(is_sorted_folder(p) for p in paths):
+        tell('Folders with " - Sorted" in the name can be merged when Wildlife Sorter has finished '
+             "the folders it is busy with. Drop them again then.")
+    photo_dirs = [p for p in paths if p not in lib_paths and not is_sorted_folder(p)]
+    jobs = _expand(photo_dirs)
+    if not jobs:
+        return
+    lib = _load_settings().get("library")
+    names = [f.name for f in jobs]
+    shown = "\n".join("-  " + n for n in names[:14]) + (f"\n-  ... and {len(names) - 14} more" if len(names) > 14 else "")
+    word = "this folder" if len(jobs) == 1 else f"these {len(jobs)} folders"
+    go = ask(f"Wildlife Sorter is busy sorting. Add {word} to the list?\n\n{shown}\n\n"
+             "They are sorted after the folders that are busy now, into the same Wildlife Library:\n"
+             f"{lib}\n\nYou can carry on with other things - and drop more folders any time.",
+             ["Cancel", "Add to the list"], "Add to the list", "Cancel")
+    if not go:
+        return
+    regions = _ask_regions(jobs)
+    if regions is None:
+        return
+    with _AddedLock():
+        if not _become_runner():                 # the usual case: the sorting copy picks them up
+            with open(ADDED_FILE, "a", encoding="utf-8") as f:
+                for j in jobs:
+                    f.write(json.dumps({"folder": str(j), "region": regions[j]}) + "\n")
+            return
+        with open(ADDED_FILE, "a", encoding="utf-8") as f:   # it just finished: sort them here
+            for j in jobs:
+                f.write(json.dumps({"folder": str(j), "region": regions[j]}) + "\n")
+    _keep_awake()
+    try:
+        import signal
+        signal.signal(signal.SIGTERM, _on_stop)
+    except Exception:
+        pass
+    _finish_as_runner([], None, status_file)
+
+
+def _finish_as_runner(results, open_path, status_file):
+    """Sort whatever was dropped meanwhile; when nothing is left, write the summary and let go."""
+    while True:
+        with _AddedLock():
+            extra = _take_added()
+            if not extra or _STOP["now"]:
+                if extra:
+                    results.append(f"({len(extra)} folders on the list were not started.)")
+                final = "FINISHED\n" + ("\n\n".join(results) if results else "Nothing was sorted.")
+                if open_path:
+                    final += f"\nOPEN {open_path}"
+                _set_status(status_file, final)
+                _stop_being_runner()
+                return
+        lib = _load_settings().get("library")
+        if not lib or not Path(lib).exists():
+            lib = get_library(extra[0][0])
+            if lib is None:
+                continue
+        lib = Path(lib)
+        results += _run_jobs(extra, lib, status_file)
+        open_path = open_path or lib
+
+
+def show_finished(status_file, output_file=None):
+    """The last window: summary, with 'Open folder'. (Shown by the program, so the app is free.)"""
+    text = _read_status(status_file)
+    if not text.startswith("FINISHED"):
+        tail = ""
+        if output_file:
+            try:
+                tail = "\n".join(Path(output_file).read_text(errors="replace").splitlines()[-15:])
+            except OSError:
+                pass
+        ask("Something went wrong. Please send Claude a screenshot of this message:\n\n" + tail[-1500:],
+            ["OK"], "OK")
+        return
+    open_path, shown = "", []
+    for ln in text.strip().split("\n")[1:]:
+        if ln.startswith("OPEN "):
+            open_path = ln[5:]
+        else:
+            shown.append(ln)
+    summary = "\n".join(shown)
+    if len(summary) > 1800:
+        summary = summary[:1800] + "\n..."
+    subprocess.Popen(["afplay", "/System/Library/Sounds/Glass.aiff"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if open_path:
+        if ask("Finished!\n\n" + summary, ["Close", "Open folder"], "Open folder") == "Open folder":
+            subprocess.run(["open", open_path])
+    else:
+        ask("Finished!\n\n" + summary, ["Close"], "Close")
+
+
+def app_main(paths, status_file, two=False):
+    """two=True: the new app (v3), which stays free for more drops while this sorts."""
     paths = [Path(p) for p in paths if Path(p).is_dir()]
+    if two and not _become_runner():
+        return app_add(paths, status_file)
     if not paths:
         _set_status(status_file, "FINISHED\nPlease drop a FOLDER onto Wildlife Sorter (not single photos).")
+        if two:
+            _stop_being_runner()
         return
     results, open_path = [], None
     # The Wildlife Library itself (or a folder in it) was dropped: open the library window
@@ -1590,20 +1835,7 @@ def app_main(paths, status_file):
     except Exception:
         pass
     photo_dirs = [p for p in paths if not is_sorted_folder(p)]
-    # A folder with only sub-folders in it (e.g. all the years): offer to sort each one separately
-    jobs = []
-    for p in photo_dirs:
-        subs = _subfolders(p)
-        if len(subs) >= 2 and not _has_photos_directly(p):
-            shown = ", ".join(d.name for d in subs[:8]) + (" ..." if len(subs) > 8 else "")
-            how = ask(f'"{p.name}" contains {len(subs)} folders:\n{shown}\n\n'
-                      "Sort each of these folders separately (one after the other), or everything "
-                      "as one folder?", ["Cancel", "As one folder", "Each folder"], "Each folder", "Cancel")
-            if not how:
-                continue
-            jobs += subs if how == "Each folder" else [p]
-        else:
-            jobs.append(p)
+    jobs = _expand(photo_dirs)
     if len(jobs) == 1:
         text, out = app_sort(jobs[0], status_file)
         results.append(text)
@@ -1622,10 +1854,31 @@ def app_main(paths, status_file):
             text, lib = app_merge(merge, status_file)
             results.append(text)
             open_path = lib or open_path
+    if two:
+        _finish_as_runner(results, open_path, status_file)
+        return
     final = "FINISHED\n" + "\n\n".join(results)
     if open_path:
         final += f"\nOPEN {open_path}"
     _set_status(status_file, final)
+
+def app2_entry(status_file, folders):
+    """The app (v3) is free again at once; this program asks the questions, shows the last window,
+    and takes folders dropped meanwhile."""
+    try:
+        app_main(folders, status_file, two=True)
+    except KeyboardInterrupt:
+        if _RUNNER.get("fh"):
+            _set_status(status_file, "FINISHED\nStopped. Nothing is lost - drop the folders again to carry on.")
+    except Exception as e:
+        if _RUNNER.get("fh"):
+            _set_status(status_file, f"FINISHED\nSomething went wrong: {type(e).__name__}: {e}")
+        traceback.print_exc()
+    if _RUNNER.get("fh"):
+        _stop_being_runner()
+    if _RUNNER.get("ran"):
+        show_finished(status_file, str(HERE / "_program_output.txt"))
+
 
 # ============================================================================= library window
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
@@ -2473,6 +2726,9 @@ start();
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--viewer":
         viewer_main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--app2":
+        # Wildlife Sorter app v3: --app2 STATUS_FILE folder [folder ...]
+        app2_entry(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) > 1 and sys.argv[1] == "--app":
         # Wildlife Sorter app: --app STATUS_FILE folder [folder ...]
         try:
