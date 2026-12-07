@@ -2090,7 +2090,9 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
             animal_p.append(a / max(float(a.sum()), 1e-9))
         mean = torch.stack(animal_p).mean(0)
         tops = [int(a.argmax()) for a in animal_p]
-        agree = len(burst) >= 3 and len(set(tops)) == 1 and float(mean[tops[0]]) >= 0.40
+        nothings = [float(p.masked_fill(amask, 0).sum()) for _, p, _ in burst]
+        agree = (len(burst) >= 3 and len(set(tops)) == 1 and float(mean[tops[0]]) >= 0.40
+                 and max(nothings) < 0.30)    # not for a burst of flowers that all look like one bird
         for (e, p, kind), a in zip(burst, animal_p):
             nothing = float(p.masked_fill(amask, 0).sum())          # 'no animal' things
             combined = a if len(burst) == 1 else 0.3 * a + 0.7 * mean
@@ -2098,11 +2100,14 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
             best_p = float(combined[best])
             if agree and best == tops[0]:      # 3 or more photos of one burst all say the same animal
                 best_p = max(best_p, threshold)
-            if nothing >= 0.6 or (kind != "animal" and nothing >= 0.4):
+            best_raw = float(p.masked_fill(~amask, 0).max())        # the best animal, before burst help
+            if nothing >= 0.5 or nothing > best_raw or (kind != "animal" and nothing >= 0.3):
                 no_lab = labels[int(p.masked_fill(amask, 0).argmax())].common
                 sub = kind if kind in ("People", "Vehicles") else no_lab
                 ok, _ = photos.move(e["id"], "noanimal", by_ai=True, no_animal_sub=sub)
                 moved_none += ok
+            elif nothing >= 0.30:
+                stayed += 1                    # could be a flower, a bridge...: let a person decide
             elif best_p >= threshold and labels[best].common in photos.by_common:
                 ok, _ = photos.move(e["id"], labels[best].common, by_ai=True)
                 if ok:
