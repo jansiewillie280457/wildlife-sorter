@@ -1906,9 +1906,86 @@ def app_main(paths, status_file, two=False):
         final += f"\nOPEN {open_path}"
     _set_status(status_file, final)
 
+# ----------------------------------------------------------------------------- keywords afterwards
+KW_DONE = "_keywords_done.txt"
+
+
+def add_missing_keywords(lib=None):
+    """Write the animal keywords into library photos that were sorted without them (e.g. when
+    ExifTool was missing). The animal comes from the folder the photo is in now, so photos moved
+    in the library window get the right name. Remembers what is done; safe to run again."""
+    cmd = find_exiftool()
+    lib = Path(lib or _load_settings().get("library") or "")
+    if not cmd or not lib.is_dir():
+        print("No ExifTool or no library - nothing done.")
+        return
+    by_folder = {}
+    for lab in load_labels(HERE / "species.csv"):
+        if lab.is_animal:
+            by_folder[(safe_name(lab.group), lab.folder)] = lab
+            by_folder.setdefault(("_Check me", lab.folder), lab)
+    done_file = lib / KW_DONE
+    try:
+        done = set(done_file.read_text(encoding="utf-8").splitlines())
+    except OSError:
+        done = set()
+    exif = ExifTool(cmd)
+    n = 0
+    with open(done_file, "a", encoding="utf-8") as log:
+        for root, dirs, files in os.walk(lib):
+            rel = Path(root).relative_to(lib).parts
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not (rel == () and d == "_No animal")]
+            if len(rel) != 2:
+                continue
+            lab = by_folder.get((rel[0], rel[1]))
+            if lab is None:
+                continue
+            kws = lab.keywords() + (["CHECK ID"] if rel[0] == "_Check me" else [])
+            for name in sorted(files):
+                fp = Path(root) / name
+                if fp.suffix.lower() not in PHOTO_EXTS | RAW_EXTS:
+                    continue
+                key = str(fp.relative_to(lib))
+                if key in done:
+                    continue
+                try:
+                    exif.add_keywords(fp, kws)
+                except Exception as e:
+                    print(f"  keywords failed for {name}: {e}")
+                    continue
+                log.write(key + "\n")
+                n += 1
+                if n % 200 == 0:
+                    log.flush()
+                    print(f"{n} photos got their keywords", flush=True)
+    exif.close()
+    print(f"Done: {n} photos got their keywords.")
+
+
+def _start_keywords_in_background():
+    """Once ExifTool is there, give the photos sorted without it their keywords (in the background)."""
+    if not find_exiftool():
+        return
+    try:
+        import fcntl
+        fh = open(HERE / "_keywords.lock", "a")
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)      # already running? then leave it
+        fh.close()
+    except OSError:
+        return
+    out = open(HERE / "_keywords_output.txt", "a")
+    subprocess.Popen(["nice", "-n", "15", sys.executable, str(Path(__file__).resolve()), "--add-keywords"],
+                     cwd=str(HERE), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                     start_new_session=True)
+
+
 def app2_entry(status_file, folders):
     """The app (v3) is free again at once; this program asks the questions, shows the last window,
     and takes folders dropped meanwhile."""
+    try:
+        _start_keywords_in_background()
+    except Exception:
+        pass
     try:
         app_main(folders, status_file, two=True)
     except KeyboardInterrupt:
@@ -2770,6 +2847,14 @@ start();
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--viewer":
         viewer_main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--add-keywords":
+        import fcntl
+        _kw_lock = open(HERE / "_keywords.lock", "a")
+        try:
+            fcntl.flock(_kw_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit("Keywords are already being added.")
+        add_missing_keywords(sys.argv[2] if len(sys.argv) > 2 else None)
     elif len(sys.argv) > 1 and sys.argv[1] == "--app2":
         # Wildlife Sorter app v3: --app2 STATUS_FILE folder [folder ...]
         app2_entry(sys.argv[2], sys.argv[3:])
