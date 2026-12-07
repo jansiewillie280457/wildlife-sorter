@@ -487,6 +487,26 @@ class AnimalDetector:
                 for d in (r.get("detections") or [])]
 
 
+def sure_enough(top, labels, threshold=0.50, group_mass=None):
+    """May the AI put this photo straight into the animal folder? top: [(label_index, prob), ...]
+    best first. Yes when it is at least 50% sure, or when its first answer is clearly ahead of the
+    second (at least 35% and twice as likely). For a general name (Spider, Butterfly...) it is
+    enough that the whole group (e.g. insects and spiders) is very likely and the name leads."""
+    if not top:
+        return False
+    best_i, best_p = top[0]
+    second = top[1][1] if len(top) > 1 else 0.0
+    if best_p >= threshold:
+        return True
+    if best_p >= 0.35 and best_p >= 2 * second:
+        return True
+    lab = labels[best_i]
+    if group_mass and " " not in lab.scientific and group_mass.get(lab.group, 0) >= 0.70 \
+            and best_p >= 1.5 * second:
+        return True
+    return False
+
+
 def decide(detections):
     """-> ('animal', boxes) / ('People', []) / ('Vehicles', []) / ('No animal found', [])"""
     animals = sorted([d for d in detections if d[0] == "animal" and d[1] >= 0.2], key=lambda d: -d[1])
@@ -967,7 +987,7 @@ def main(argv=None):
                     lab = labels[best_i]
                     if not lab.is_animal:
                         status, folder = "no animal", out / "_No animal"
-                    elif best_p >= args.threshold:
+                    elif sure_enough(top, labels, args.threshold):
                         status, folder = "sorted", out / safe_name(lab.group) / lab.folder
                     else:
                         status, folder = "check", out / "_Check me" / lab.folder
@@ -2096,10 +2116,16 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
         for (e, p, kind), a in zip(burst, animal_p):
             nothing = float(p.masked_fill(amask, 0).sum())          # 'no animal' things
             combined = a if len(burst) == 1 else 0.3 * a + 0.7 * mean
-            best = int(combined.argmax())
-            best_p = float(combined[best])
+            vals, idx = combined.topk(2)
+            ctop = [(int(i), float(v)) for i, v in zip(idx, vals)]
+            best, best_p = ctop[0]
+            gmass = {}
+            for li, lab in enumerate(labels):
+                if lab.is_animal:
+                    gmass[lab.group] = gmass.get(lab.group, 0.0) + float(combined[li])
+            sure = sure_enough(ctop, labels, threshold, gmass)
             if agree and best == tops[0]:      # 3 or more photos of one burst all say the same animal
-                best_p = max(best_p, threshold)
+                sure = True
             best_raw = float(p.masked_fill(~amask, 0).max())        # the best animal, before burst help
             if nothing >= 0.5 or nothing > best_raw or (kind != "animal" and nothing >= 0.3):
                 no_lab = labels[int(p.masked_fill(amask, 0).argmax())].common
@@ -2108,7 +2134,7 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
                 moved_none += ok
             elif nothing >= 0.30:
                 stayed += 1                    # could be a flower, a bridge...: let a person decide
-            elif best_p >= threshold and labels[best].common in photos.by_common:
+            elif sure and labels[best].common in photos.by_common:
                 ok, _ = photos.move(e["id"], labels[best].common, by_ai=True)
                 if ok:
                     moved_animal += 1
