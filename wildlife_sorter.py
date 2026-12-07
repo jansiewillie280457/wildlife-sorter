@@ -230,6 +230,8 @@ NO_ANIMAL_PROMPTS = {
     "Buildings or camp": "a photo of a building, tent or campsite",
     "Road": "a photo of a dirt road",
     "Water": "a photo of a river or waterhole with no animals",
+    "Bridge": "a photo of a bridge",
+    "Rocks": "a photo of rocks with no animals",
 }
 
 MODELS = {
@@ -406,6 +408,17 @@ class Classifier:
             vals, idx = p.topk(3)
             out.append([(int(i), float(v)) for i, v in zip(idx, vals)])
         return out
+
+    def probs_all(self, views):
+        """views: [(image, weight)] of ONE photo -> probabilities over ALL labels (animals and
+        'no animal' things like Bridge or Landscape), weighted over the views."""
+        torch = self.torch
+        with torch.no_grad():
+            f = self.model.encode_image(torch.stack([self.preprocess(im) for im, _ in views]).to(self.device))
+            f = f / f.norm(dim=-1, keepdim=True)
+            p = (100.0 * f @ self.text_features.T).softmax(dim=-1).cpu()
+        w = torch.tensor([float(wt) for _, wt in views]).unsqueeze(-1)
+        return (p * w).sum(0) / w.sum()
 
     def classify_groups(self, groups):
         """groups: per photo a list of (close-up image, weight). Only animal species are
@@ -2001,11 +2014,133 @@ def app2_entry(status_file, folders):
         show_finished(status_file, str(HERE / "_program_output.txt"))
 
 
+# ----------------------------------------------------------------------------- Check me: look again
+RECHECK_STATUS = "_recheck_status.json"
+
+
+def recheck_check_me(lib=None, region="all", threshold=0.50):
+    """Let the AI look again at the 'Check me' photos only. It looks harder than the first time:
+    - the close-ups AND the whole photo,
+    - also 'no animal' things (a bridge, rocks, a building, a landscape...),
+    - photos taken one after the other (a burst of the same animal) help each other.
+    Photos it is now sure about go into their animal folder (or No animal); the rest stay."""
+    lib = Path(lib or _load_settings().get("library") or "")
+    status_path = HERE / RECHECK_STATUS
+
+    def say(**kw):
+        try:
+            tmp = status_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(kw))
+            os.replace(tmp, status_path)
+        except OSError:
+            pass
+
+    say(state="reading", done=0, total=0)
+    photos = PhotoLibrary(lib)
+    photos.scan()
+    items = [e for e in photos.entries if e["kind"] == "check"]
+    total = len(items)
+    say(state="loading", done=0, total=total)
+    labels = load_labels(HERE / "species.csv", region)
+    clf = Classifier("bioclip-2", labels, HERE / "cache")
+    try:
+        detector = AnimalDetector(HERE / "cache", clf.device)
+    except Exception as ex:
+        print(f"MegaDetector not available: {ex}")
+        detector = None
+    animal = [l.is_animal for l in labels]
+
+    # 1. look at every photo
+    seen = []                       # (entry, all-label probabilities, megadetector kind)
+    for n, e in enumerate(items, 1):
+        try:
+            im = load_image(e["path"])
+            kind, boxes = decide(detector.detect(im)) if detector else ("animal", [])
+            views = [(close_up(im, bx), conf) for _, conf, bx in boxes] + [(im, 0.5)]
+            seen.append((e, clf.probs_all(views), kind))
+        except Exception as ex:
+            print(f"  could not look at {e['path'].name}: {ex}")
+        say(state="looking", done=n, total=total)
+        _gentle_pause()
+
+    # 2. photos of one burst (same original folder, taken within 90 seconds) help each other
+    def folder_of(e):
+        return str(Path(e["log"].get("source") or e["path"]).parent)
+    seen.sort(key=lambda x: (folder_of(x[0]), x[0]["mtime"]))
+    bursts, cur = [], []
+    for x in seen:
+        if cur and (folder_of(x[0]) != folder_of(cur[-1][0]) or x[0]["mtime"] - cur[-1][0]["mtime"] > 90):
+            bursts.append(cur)
+            cur = []
+        cur.append(x)
+    if cur:
+        bursts.append(cur)
+
+    import torch
+    amask = torch.tensor(animal)
+    moved_animal, moved_none, stayed, kinds_moved = 0, 0, 0, {}
+    for burst in bursts:
+        animal_p = []
+        for e, p, kind in burst:
+            a = p.masked_fill(~amask, 0)
+            animal_p.append(a / max(float(a.sum()), 1e-9))
+        mean = torch.stack(animal_p).mean(0)
+        tops = [int(a.argmax()) for a in animal_p]
+        agree = len(burst) >= 3 and len(set(tops)) == 1 and float(mean[tops[0]]) >= 0.40
+        for (e, p, kind), a in zip(burst, animal_p):
+            nothing = float(p.masked_fill(amask, 0).sum())          # 'no animal' things
+            combined = a if len(burst) == 1 else 0.3 * a + 0.7 * mean
+            best = int(combined.argmax())
+            best_p = float(combined[best])
+            if agree and best == tops[0]:      # 3 or more photos of one burst all say the same animal
+                best_p = max(best_p, threshold)
+            if nothing >= 0.6 or (kind != "animal" and nothing >= 0.4):
+                no_lab = labels[int(p.masked_fill(amask, 0).argmax())].common
+                sub = kind if kind in ("People", "Vehicles") else no_lab
+                ok, _ = photos.move(e["id"], "noanimal", by_ai=True, no_animal_sub=sub)
+                moved_none += ok
+            elif best_p >= threshold and labels[best].common in photos.by_common:
+                ok, _ = photos.move(e["id"], labels[best].common, by_ai=True)
+                if ok:
+                    moved_animal += 1
+                    kinds_moved[labels[best].common] = kinds_moved.get(labels[best].common, 0) + 1
+            else:
+                stayed += 1
+    top = sorted(kinds_moved.items(), key=lambda kv: -kv[1])[:8]
+    summary = (f"The AI looked again at {total} Check me photos.\n"
+               f"{moved_animal} went into their animal folder"
+               + (" (" + ", ".join(f"{k} {v}" for k, v in top) + ")" if top else "") + ".\n"
+               f"{moved_none} had no animal (bridge, rocks, landscape...) and went to No animal.\n"
+               f"{stayed} stay in Check me for you to look at.")
+    print(summary)
+    say(state="done", done=total, total=total, summary=summary)
+    if photos.exif:
+        photos.exif.close()
+
+
+def start_recheck_in_background():
+    try:
+        import fcntl
+        fh = open(HERE / "_recheck.lock", "a")
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fh.close()
+    except OSError:
+        return False                    # already busy
+    try:
+        (HERE / RECHECK_STATUS).write_text(json.dumps({"state": "starting", "done": 0, "total": 0}))
+    except OSError:
+        pass
+    out = open(HERE / "_recheck_output.txt", "w")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--recheck"], cwd=str(HERE),
+                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    return True
+
+
 # ============================================================================= library window
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "2"
+VIEWER_VERSION = "3"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2281,21 +2416,22 @@ class PhotoLibrary:
         except OSError:
             pass
 
-    def move(self, i, target):
-        """target: an English species name, or 'noanimal'. -> text for the page"""
+    def move(self, i, target, by_ai=False, no_animal_sub="No animal found"):
+        """target: an English species name, or 'noanimal'. -> text for the page
+        by_ai: moved by the AI looking again (not checked by a person)."""
         with self.lock:
             e = self.get(i)
             if e is None:
                 return False, "This photo is no longer there - click Refresh."
             if target == "noanimal":
-                new_label, folder = None, self.lib / "_No animal" / "No animal found"
+                new_label, folder = None, self.lib / "_No animal" / safe_name(no_animal_sub)
                 status, kind = "no animal", "noanimal"
             else:
                 new_label = self.by_common.get(target)
                 if new_label is None:
                     return False, f"Unknown animal: {target}"
                 folder = self.lib / safe_name(new_label.group) / new_label.folder
-                status, kind = "checked", "sorted"
+                status, kind = ("sorted" if by_ai else "checked"), "sorted"
             old_label = e["label"]
             files = [e["path"]] + e["companions"]
             if not all(f.exists() for f in files):
@@ -2330,7 +2466,7 @@ class PhotoLibrary:
                         print(f"keywords failed for {d.name}: {ex}")
             self._remove_empty(e["path"].parent)
             e.update(path=moved[0], companions=moved[1:], kind=kind, label=new_label,
-                     sub="" if new_label else "No animal found", text=None)
+                     sub="" if new_label else no_animal_sub, text=None)
             where = f"{new_label.common} - {new_label.afrikaans}" if new_label and new_label.afrikaans \
                 else (new_label.common if new_label else "No animal")
             return True, f"Moved to {where}"
@@ -2467,6 +2603,11 @@ def viewer_main():
                     self._send(photos.species_list())
                 elif u.path == "/api/check":
                     self._send(photos.check_list())
+                elif u.path == "/api/recheck_status":
+                    try:
+                        self._send(json.loads((HERE / RECHECK_STATUS).read_text()))
+                    except Exception:
+                        self._send({"state": "none"})
                 elif u.path == "/api/search":
                     self._send(photos.search(q.get("q", ""), q.get("species", ""), int(q.get("offset", 0))))
                 elif u.path.startswith("/api/photo/"):
@@ -2505,6 +2646,8 @@ def viewer_main():
                         subprocess.run(["open", "-R", str(e["path"])] if path == "/api/reveal"
                                        else ["open", str(e["path"])])
                     self._send({"ok": bool(e)})
+                elif path == "/api/recheck":
+                    self._send({"ok": start_recheck_in_background()})
                 elif path == "/api/refresh":
                     threading.Thread(target=photos.scan, daemon=True).start()
                     self._send({"ok": True})
@@ -2653,6 +2796,27 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const both=(en,af)=>af?`${esc(en)} <span class="af">– ${esc(af)}</span>`:esc(en);
 const get=u=>fetch(u).then(r=>r.json());
 const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Wildlife':'1'},body:JSON.stringify(b||{})}).then(r=>r.json());
+async function recheck(){
+  if(!confirm('The AI looks again at all '+CHECK.length+' Check me photos - harder than the first time '
+    +'(also bursts of the same animal together, and bridges, rocks and landscapes count as "no animal").\n\n'
+    +'Photos it is now sure about go into their animal folder. The rest stay in Check me.\n\n'
+    +'This can take a while (about 1 photo a second). You can carry on with Find photos meanwhile.')) return;
+  await post('/api/recheck'); watchRecheck();
+}
+async function watchRecheck(){
+  while(true){
+    const s=await get('/api/recheck_status');
+    if(s.state==='done'){
+      $('#main').innerHTML=`<div class="loading"><h2>Finished looking again</h2><p class="big" style="white-space:pre-line">${esc(s.summary||'')}</p><button class="btn main" onclick="refresh()">Show Check me</button></div>`;
+      return;
+    }
+    if(TAB==='check'){
+      const what=s.state==='looking'?`${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`:(s.state==='loading'?'Starting the AI...':'Reading the library...');
+      $('#main').innerHTML=`<div class="loading big">The AI is looking again at the Check me photos<br><span class="muted">${what}</span></div>`;
+    }
+    await new Promise(r=>setTimeout(r,2000));
+  }
+}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2600)}
 function labelFromInput(v){
   v=(v||'').trim().toLowerCase(); if(!v) return null;
@@ -2672,6 +2836,8 @@ async function start(){
   $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('');
   CHECK=await get('/api/check'); CI=0;
   show(CHECK.length?'check':'find');
+  const rs=await get('/api/recheck_status');
+  if(['starting','reading','loading','looking'].includes(rs.state)){show('check');watchRecheck();}
 }
 function show(t){
   TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
@@ -2698,6 +2864,8 @@ function drawCheck(){
      <div class="row"><button class="btn" onclick="CI++;drawCheck()">Skip for now  &rarr;</button>
        <button class="btn" onclick="CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()">&larr; Back</button></div>
      <div class="row"><button class="btn warn" onclick="delCheck()">Delete this copy</button></div>
+     <hr>
+     <div class="row"><button class="btn" onclick="recheck()" title="The AI looks again at all the Check me photos (not the others)">Let the AI look again at all ${CHECK.length} Check me photos</button></div>
      <p class="muted small" style="margin-top:16px">${esc(p.name)}${p.raw.length?' <span class="tag">+'+p.raw.join(', ')+'</span>':''}<br>
      Keys: <b>1</b> <b>2</b> <b>3</b> pick a guess &middot; <b>&rarr;</b> skip &middot; <b>&larr;</b> back</p>
    </div></div>`;
@@ -2847,6 +3015,20 @@ start();
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--viewer":
         viewer_main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--recheck":
+        import fcntl
+        _rc_lock = open(HERE / "_recheck.lock", "a")
+        try:
+            fcntl.flock(_rc_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit("The AI is already looking again.")
+        _share_the_mac()
+        try:
+            recheck_check_me()
+        except Exception as ex:
+            traceback.print_exc()
+            (HERE / RECHECK_STATUS).write_text(json.dumps({"state": "done", "summary":
+                f"Something went wrong: {type(ex).__name__}: {ex}"}))
     elif len(sys.argv) > 1 and sys.argv[1] == "--add-keywords":
         import fcntl
         _kw_lock = open(HERE / "_keywords.lock", "a")
