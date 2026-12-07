@@ -2079,7 +2079,11 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
     import torch
     amask = torch.tensor(animal)
     moved_animal, moved_none, stayed, kinds_moved = 0, 0, 0, {}
+    handled = 0
+    say(state="moving", done=0, total=len(seen))
     for burst in bursts:
+        handled += len(burst)
+        say(state="moving", done=handled, total=len(seen), moved=moved_animal + moved_none)
         animal_p = []
         for e, p, kind in burst:
             a = p.masked_fill(~amask, 0)
@@ -2811,7 +2815,9 @@ async function watchRecheck(){
       return;
     }
     if(TAB==='check'){
-      const what=s.state==='looking'?`${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`:(s.state==='loading'?'Starting the AI...':'Reading the library...');
+      const what=s.state==='looking'?`Looking: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`
+        :s.state==='moving'?`Done looking - now putting the photos in their folders: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} (${(s.moved||0).toLocaleString()} moved so far)`
+        :(s.state==='loading'?'Starting the AI...':'Reading the library...');
       $('#main').innerHTML=`<div class="loading big">The AI is looking again at the Check me photos<br><span class="muted">${what}</span></div>`;
     }
     await new Promise(r=>setTimeout(r,2000));
@@ -2837,7 +2843,7 @@ async function start(){
   CHECK=await get('/api/check'); CI=0;
   show(CHECK.length?'check':'find');
   const rs=await get('/api/recheck_status');
-  if(['starting','reading','loading','looking'].includes(rs.state)){show('check');watchRecheck();}
+  if(['starting','reading','loading','looking','moving'].includes(rs.state)){show('check');watchRecheck();}
 }
 function show(t){
   TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
