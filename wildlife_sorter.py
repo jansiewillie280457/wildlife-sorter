@@ -908,7 +908,8 @@ def main(argv=None):
         except Exception as e:
             return p, None, e
 
-    pool = ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 4) - 2))
+    cores = os.cpu_count() or 4
+    pool = ThreadPoolExecutor(max_workers=max(2, cores // 2 if _GENTLE["on"] else cores - 2))
     q = queue.Queue(maxsize=4)
 
     def producer():
@@ -1015,6 +1016,7 @@ def main(argv=None):
             print(f"\r{n}/{len(todo)} photos  |  {rate:.1f} per second  |  "
                   f"about {eta} left   ", end="", flush=True)
             report(f"RUN {done_all} {grand} {eta}")
+            _gentle_pause()
     except KeyboardInterrupt:
         print("\nStopped. Run again to carry on where you left off.")
     finally:
@@ -1677,7 +1679,49 @@ def _on_stop(signum, frame):
     raise KeyboardInterrupt
 
 
+def _seconds_since_you_used_the_mac():
+    """How long since the last key press or mouse move (macOS); 0 if unknown."""
+    try:
+        out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True,
+                             text=True, timeout=5).stdout
+        m = re.search(r'"HIDIdleTime" = (\d+)', out)
+        return int(m.group(1)) / 1e9 if m else 0
+    except Exception:
+        return 0
+
+
+_GENTLE = {"on": False, "checked": 0.0, "busy": True}
+
+
+def _share_the_mac():
+    """Sort in the background: other programs come first, and the AI uses only part of the Mac.
+    While someone is using the Mac it also takes short breaks, so the screen stays smooth."""
+    _GENTLE["on"] = True
+    try:
+        os.nice(15)                 # lower priority: your own programs get the computer first
+    except Exception:
+        pass
+    try:
+        import torch
+        torch.set_num_threads(max(2, (os.cpu_count() or 4) // 2))
+    except Exception:
+        pass
+
+
+def _gentle_pause():
+    """Called after every few photos: a short break while you are working on the Mac."""
+    if not _GENTLE["on"]:
+        return
+    now = time.time()
+    if now - _GENTLE["checked"] > 20:
+        _GENTLE["busy"] = _seconds_since_you_used_the_mac() < 120
+        _GENTLE["checked"] = now
+    if _GENTLE["busy"]:
+        time.sleep(0.4)
+
+
 def _keep_awake():
+    _share_the_mac()
     try:
         subprocess.Popen(["caffeinate", "-ims", "-w", str(os.getpid())],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
