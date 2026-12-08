@@ -733,6 +733,7 @@ def nfc(s):
 
 
 CORRECTIONS_NAME = "_corrections.csv"
+KEYWORD_FIXES = "_keyword_fixes.csv"
 CORRECTION_FIELDS = ["old_copy", "new_copy", "group", "species", "scientific_name", "status"]
 
 
@@ -2651,6 +2652,33 @@ class PhotoLibrary:
         with self.lock:
             self.entries = entries
             self.ready = True
+        self.apply_keyword_fixes()
+
+    def apply_keyword_fixes(self):
+        """_keyword_fixes.csv (path, remove, add - keywords separated by ;): keyword changes noted
+        for photos that were moved without ExifTool at hand (e.g. by Claude). Done once, here."""
+        fixes = self.lib / KEYWORD_FIXES
+        if not self.exif or not fixes.exists():
+            return
+        try:
+            done = fixes.with_name(KEYWORD_FIXES + ".applying")
+            os.replace(fixes, done)
+            with open(done, newline="", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            for r in rows:
+                path = Path(r.get("path") or "")
+                if not path.is_absolute():
+                    path = self.lib / path
+                if path.exists():
+                    try:
+                        self.exif.change_keywords(path, [k for k in (r.get("remove") or "").split(";") if k],
+                                                  [k for k in (r.get("add") or "").split(";") if k])
+                    except Exception as ex:
+                        print(f"keywords failed for {path.name}: {ex}")
+            os.replace(done, fixes.with_name(KEYWORD_FIXES + ".done"))
+            print(f"Keywords changed for {len(rows)} photos.")
+        except Exception as ex:
+            print(f"could not change keywords: {ex}")
 
     # ------------------------------------------------------------------ answers for the page
     def label_json(self, l):
