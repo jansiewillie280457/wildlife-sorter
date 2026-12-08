@@ -2186,7 +2186,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "6"
+VIEWER_VERSION = "7"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2862,6 +2862,7 @@ tbody tr:hover{background:#f4f6ee}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 td.sci{font-style:italic;color:var(--soft)}
 .groupchips{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.sortbar{display:flex;gap:8px;align-items:center;margin:0 0 14px;flex-wrap:wrap;color:var(--soft)}
 .chip{padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:15px}
 .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .stats{display:flex;gap:14px;margin-bottom:18px;flex-wrap:wrap}
@@ -2905,7 +2906,7 @@ td.sci{font-style:italic;color:var(--soft)}
 <div id="toast"></div>
 <datalist id="animals"></datalist>
 <script>
-let LABELS=[], CHECK=[], CI=0, TAB='check', RESULTS=[], VI=-1, SPECIES=null, SORT='n', GROUP='';
+let LABELS=[], CHECK=[], CI=0, TAB='check', RESULTS=[], VI=-1, SPECIES=null, SORT=(()=>{try{return localStorage.getItem('wsSort')||'en'}catch(e){return 'en'}})(), GROUP='';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const both=(en,af)=>af?`${esc(en)} <span class="af">– ${esc(af)}</span>`:esc(en);
@@ -3100,12 +3101,13 @@ async function drawSpecies(){
   $('#main').innerHTML='<div class="loading muted">Counting...</div>';
   SPECIES=await get('/api/species'); drawSpeciesTable();
 }
+function setSort(k){SORT=k;try{localStorage.setItem('wsSort',k)}catch(e){};drawSpeciesTable()}
 function isSpecies(s){return (s.sci||'').trim().split(/\s+/).length>=2}   /* "Bat" (Chiroptera) is a group, not one species */
 function drawSpeciesTable(){
   const groups=[...new Set(SPECIES.species.map(s=>s.group))].sort();
   const count=g=>SPECIES.species.filter(s=>isSpecies(s)&&(!g||s.group===g)).length;
   let rows=SPECIES.species.filter(s=>!GROUP||s.group===GROUP);
-  const cmp={n:(a,b)=>b.n-a.n||a.en.localeCompare(b.en),en:(a,b)=>a.en.localeCompare(b.en),af:(a,b)=>(a.af||a.en).localeCompare(b.af||b.en),first:(a,b)=>(a.first||9999)-(b.first||9999),group:(a,b)=>a.group.localeCompare(b.group)||a.en.localeCompare(b.en)}[SORT];
+  const cmp={n:(a,b)=>b.n-a.n||a.en.localeCompare(b.en),en:(a,b)=>a.en.localeCompare(b.en,'en',{sensitivity:'base'}),af:(a,b)=>(a.af||a.en).localeCompare(b.af||b.en,'af',{sensitivity:'base'}),first:(a,b)=>(a.first||9999)-(b.first||9999),group:(a,b)=>a.group.localeCompare(b.group)||a.en.localeCompare(b.en)}[SORT];
   rows.sort(cmp);
   let k=0; const num=rows.map(s=>isSpecies(s)?++k:null);
   const general=rows.some(s=>!isSpecies(s));
@@ -3117,8 +3119,9 @@ function drawSpeciesTable(){
     <div class="stat noprint" style="cursor:pointer" onclick="show('check')"><b>${SPECIES.check.toLocaleString()}</b>to check</div></div>
    <div class="groupchips noprint"><span class="chip ${GROUP?'':'on'}" onclick="GROUP='';drawSpeciesTable()">All (${count('')})</span>${groups.map(g=>`<span class="chip ${g===GROUP?'on':''}" onclick="GROUP='${esc(g)}';drawSpeciesTable()">${esc(g)} (${count(g)})</span>`).join('')}
      <button class="btn" style="margin-left:auto" onclick="window.print()">Print this list</button></div>
+   <div class="sortbar noprint">Sort: ${[['en','A–Z English'],['af','A–Z Afrikaans'],['n','Most photos'],['first','First year']].map(([k,t])=>`<span class="chip ${SORT===k?'on':''}" onclick="setSort('${k}')">${t}</span>`).join('')}</div>
    <h2 class="printonly">${GROUP?esc(GROUP)+': '+count(GROUP)+' species':'My species list: '+count('')+' species'}</h2>
-   <table><thead><tr><th style="text-align:right;width:56px">No.</th><th onclick="SORT='en';drawSpeciesTable()">English</th><th onclick="SORT='af';drawSpeciesTable()">Afrikaans</th><th>Scientific name</th><th onclick="SORT='group';drawSpeciesTable()">Group</th><th onclick="SORT='first';drawSpeciesTable()">Years</th><th onclick="SORT='n';drawSpeciesTable()" style="text-align:right">Photos</th></tr></thead>
+   <table><thead><tr><th style="text-align:right;width:56px">No.</th><th onclick="setSort('en')">English</th><th onclick="setSort('af')">Afrikaans</th><th>Scientific name</th><th onclick="setSort('group')">Group</th><th onclick="setSort('first')">Years</th><th onclick="setSort('n')" style="text-align:right">Photos</th></tr></thead>
    <tbody>${rows.map((s,i)=>`<tr onclick="findSpecies('${esc(s.en).replace(/'/g,"\\'")}')"><td class="n muted">${num[i]??'–'}</td><td>${esc(s.en)}</td><td>${esc(s.af)}</td><td class="sci">${esc(s.sci)}</td><td>${esc(s.group)}</td><td>${s.first?(s.first===s.last?s.first:s.first+' – '+s.last):''}</td><td class="n">${s.n.toLocaleString()}</td></tr>`).join('')}</tbody></table>
    <p class="muted small">${general?'– = a general name (like Bat or Spider), not counted as a species. ':''}Click a column title to sort; click an animal to see its photos.</p>`;
 }
