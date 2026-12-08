@@ -634,6 +634,12 @@ class ExifTool:
 
 # ----------------------------------------------------------------------------- region
 def ask_region(folder_names):
+    """No longer asked (8 Dec 2026): game farms all over South Africa have Gemsbok, Sable, Roan...
+    so the AI always considers every animal in species.csv."""
+    return "all"
+
+
+def _ask_region_old(folder_names):
     """Ask on the Mac which area the photos are from. Returns a key of REGIONS, or None if cancelled."""
     where = ", ".join(folder_names)[:120]
     # "with timeout": otherwise macOS gives up on an unanswered window after 2 minutes
@@ -1526,6 +1532,11 @@ def mark_folder(folder, lib):
         return None
 
 def _ask_regions(folders):
+    """No longer asked: every folder uses all of southern Africa (see ask_region)."""
+    return {f: "all" for f in folders}
+
+
+def _ask_regions_old(folders):
     """Region for each folder: one choice for all, or asked per folder (all questions up front)."""
     ok, picked = _osa('return (choose from list {"Kruger Park - for all folders", '
                       '"Kgalagadi - for all folders", "All of southern Africa - for all folders", '
