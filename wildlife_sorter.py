@@ -1339,7 +1339,8 @@ def _forget_folder(lib, folder):
         rows = list(csv.DictReader(f))
     keep, removed = [], 0
     for r in rows:
-        if (r.get("source") or "").startswith(prefix):
+        # photos Willie checked himself, and the rubbish he deleted, stay as they are
+        if (r.get("source") or "").startswith(prefix) and r.get("status") not in ("checked", "deleted"):
             c = r.get("copy") or ""
             for x in (c, str(Path(c).with_suffix(".xmp")) if c else ""):
                 if x and Path(x).is_file() and Path(x).resolve().is_relative_to(lib.resolve()):
@@ -1388,7 +1389,8 @@ def app_sort(folder, status_file):
         again = ask(f'{done_before} photos from "{name}" are already in the library.\n\n'
                     "Carry on: only sort the photos that are not in the library yet.\n"
                     "Sort again: take this folder's photos out of the library and sort them again "
-                    "with the newest version.", ["Cancel", "Sort again", "Carry on"], "Carry on", "Cancel")
+                    "with the newest version. (Photos you checked or moved yourself, and photos you "
+                    "deleted, stay as they are.)", ["Cancel", "Sort again", "Carry on"], "Carry on", "Cancel")
         if not again:
             return f"{name}: skipped.", None
         if again == "Sort again":
@@ -1643,6 +1645,27 @@ def app_queue(folders, status_file):
              ["Cancel", "Sort all"], "Sort all", "Cancel")
     if not go:
         return ["Nothing was sorted."], None
+    # sorted before? then: carry on, or sort them again with the newest version
+    done_before = 0
+    if (lib / LOG_NAME).exists():
+        prefixes = tuple(str(f) + os.sep for f in folders)
+        with open(lib / LOG_NAME, newline="", encoding="utf-8") as fh:
+            done_before = sum(1 for r in csv.DictReader(fh) if (r.get("source") or "").startswith(prefixes))
+    if done_before:
+        again = ask(f"{done_before:,} photos from these folders are already in the library.\n\n"
+                    "Carry on: only sort the photos that are not in the library yet.\n"
+                    "Sort again: take these folders' photos out of the library and sort them again "
+                    "with the newest version. (Photos you checked or moved yourself, and photos you "
+                    "deleted, stay as they are.)", ["Cancel", "Sort again", "Carry on"], "Carry on", "Cancel")
+        if not again:
+            return ["Nothing was sorted."], None
+        if again == "Sort again":
+            try:
+                tidy_library(lib)
+            except Exception as e:
+                print(f"WARNING: could not tidy the library: {e}")
+            for f in folders:
+                _forget_folder(lib, f)
     regions = _ask_regions(folders)
     if regions is None:
         return ["Nothing was sorted."], None
