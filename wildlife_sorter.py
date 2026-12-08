@@ -236,6 +236,13 @@ NO_ANIMAL_PROMPTS = {
     "Sea or beach": "a photo of the sea, waves or a beach with no animals",
     "Harbour or city": "a photo of a harbour, city or town",
     "Aeroplane": "a photo of an aeroplane or helicopter",
+    # farm animals and pets: not wildlife (a cow is not a buffalo)
+    "Cattle": "a photo of domestic cattle, cows or oxen on a farm",
+    "Sheep or goats": "a photo of domestic sheep or goats",
+    "Horses or donkeys": "a photo of horses or donkeys",
+    "Dogs": "a photo of a domestic dog",
+    "Cats": "a photo of a domestic cat",
+    "Chickens": "a photo of chickens or other poultry",
 }
 
 MODELS = {
@@ -413,7 +420,16 @@ class Classifier:
             out.append([(int(i), float(v)) for i, v in zip(idx, vals)])
         return out
 
-    def probs_all(self, views):
+    def _best_view(self, p, weights):
+        """Several animals in one photo (a gemsbok AND a springbok): do NOT mix them - that gives
+        an animal in between (an aardvark). Take the close-up the AI is surest about (a little
+        help for the detector's more certain boxes). -> index of that view"""
+        animal = self.torch.tensor([l.is_animal for l in self.labels])
+        sure = p.masked_fill(~animal, 0).max(dim=-1).values
+        score = [float(sure[k]) * (0.6 + 0.4 * min(1.0, float(weights[k]))) for k in range(len(weights))]
+        return max(range(len(score)), key=score.__getitem__)
+
+    def probs_all(self, views, whole_last=False):
         """views: [(image, weight)] of ONE photo -> probabilities over ALL labels (animals and
         'no animal' things like Bridge or Landscape), weighted over the views."""
         torch = self.torch
@@ -421,7 +437,16 @@ class Classifier:
             f = self.model.encode_image(torch.stack([self.preprocess(im) for im, _ in views]).to(self.device))
             f = f / f.norm(dim=-1, keepdim=True)
             p = (100.0 * f @ self.text_features.T).softmax(dim=-1).cpu()
-        w = torch.tensor([float(wt) for _, wt in views]).unsqueeze(-1)
+        wts = [float(wt) for _, wt in views]
+        close = list(range(len(views) - 1)) if whole_last else list(range(len(views)))
+        if len(views) > 1 and len(close) >= 1:
+            # close-ups: the one the AI is surest about; the whole photo counts a little
+            whole = [k for k in range(len(views)) if k not in close]
+            b = close[self._best_view(p[close], [wts[k] for k in close])]
+            if whole:
+                return 0.75 * p[b] + 0.25 * p[whole].mean(0)
+            return p[b]
+        w = torch.tensor(wts).unsqueeze(-1)
         return (p * w).sum(0) / w.sum()
 
     def embed_views(self, views):
@@ -432,12 +457,12 @@ class Classifier:
             f = self.model.encode_image(torch.stack([self.preprocess(im) for im, _ in views]).to(self.device))
             f = f / f.norm(dim=-1, keepdim=True)
             p = (100.0 * f @ self.text_features.T).softmax(dim=-1).cpu()
-        w = torch.tensor([float(wt) for _, wt in views]).unsqueeze(-1)
-        emb = (f.cpu().float() * w).sum(0)
+        b = self._best_view(p, [float(wt) for _, wt in views])     # one animal, not a mix
+        emb = f[b].cpu().float()
         emb = emb / emb.norm()
-        return emb.numpy(), (p * w).sum(0) / w.sum()
+        return emb.numpy(), p[b]
 
-    def classify_groups(self, groups, embeddings=None, nothing=None):
+    def classify_groups(self, groups, embeddings=None, nothing=None, also=None):
         """groups: per photo a list of (close-up image, weight). Only animal species are
         considered (MegaDetector already decided there is an animal).
         -> per photo [(label_index, probability), ...] top 3"""
@@ -449,6 +474,8 @@ class Classifier:
                 owner.append(gi)
                 wts.append(w)
         if not flat:
+            if also is not None:
+                also.extend([[] for _ in groups])
             if nothing is not None:
                 nothing.extend([(0.0, "")] * len(groups))
             if embeddings is not None:
@@ -472,17 +499,28 @@ class Classifier:
                     embeddings.append(None)
                 if nothing is not None:
                     nothing.append((0.0, ""))
+                if also is not None:
+                    also.append([])
                 continue
-            w = torch.tensor([wts[k] for k in idx]).unsqueeze(-1)
-            prob = (p[idx] * w).sum(0) / w.sum()
+            b = idx[self._best_view(p[idx], [wts[k] for k in idx])]   # each animal on its own
+            prob = p[b]
             if nothing is not None:
-                pa = (p_all[idx] * w).sum(0) / w.sum()
-                na = pa.masked_fill(~not_animal, 0)
+                na = p_all[b].masked_fill(~not_animal, 0)
                 nothing.append((float(na.sum()), self.labels[int(na.argmax())].common))
             vals, top = prob.topk(5)
             out.append([(int(i), float(v)) for i, v in zip(top, vals)])
+            if also is not None:            # other animals in the photo the AI is sure about
+                best_i = int(top[0])
+                extra = []
+                for k in idx:
+                    if k == b:
+                        continue
+                    v, i = p[k].max(dim=-1)
+                    if float(v) >= 0.60 and int(i) != best_i and int(i) not in extra:
+                        extra.append(int(i))
+                also.append(extra)
             if embeddings is not None:
-                e = (f[idx].cpu().float() * w).sum(0)
+                e = f[b].cpu().float()
                 embeddings.append((e / e.norm()).numpy())
         return out
 
@@ -1022,18 +1060,31 @@ def main(argv=None):
                     except Exception as e:
                         print(f"  detector failed on a photo: {e}")
                         kind, boxes = "animal", [("animal", 1.0, (0.0, 0.0, 1.0, 1.0))]
+                    if kind == "animal" and boxes and max(c for _, c, _ in boxes) < 0.5:
+                        # the detector is only half sure (a fence pole, a bush...): look at the
+                        # whole photo too - a landscape is not an aardwolf
+                        try:
+                            pw = clf.probs_all([(im, 1.0)])
+                            amask = clf.torch.tensor([l.is_animal for l in labels])
+                            no_p = float(pw.masked_fill(amask, 0).sum())
+                            if no_p >= 0.5:
+                                kind = labels[int(pw.masked_fill(amask, 0).argmax())].common
+                                boxes = []
+                        except Exception as e:
+                            print(f"  could not look at the whole photo: {e}")
                     kinds.append(kind)
                     groups.append([(close_up(im, bx), conf) for _, conf, bx in boxes])
-                fps, nots = [], []
+                fps, nots, alsos = [], [], []
                 results = clf.classify_groups(groups, embeddings=fps if mine is not None else None,
-                                              nothing=nots)
+                                              nothing=nots, also=alsos)
             else:
                 results = clf.classify([im for _, im in good]) if good else []
                 kinds = ["animal"] * len(good)
-                fps, nots = [], []
+                fps, nots, alsos = [], [], []
             fps = fps + [None] * (len(good) - len(fps))
             nots = nots + [(0.0, "")] * (len(good) - len(nots))
-            for (src, _), top, kind, fp, (no_p, no_name) in zip(good, results, kinds, fps, nots):
+            alsos = alsos + [[] for _ in range(len(good) - len(alsos))]
+            for (src, _), top, kind, fp, (no_p, no_name), also_i in zip(good, results, kinds, fps, nots, alsos):
                 if kind == "animal" and top and no_p >= 0.6:
                     # the 'animal' looks much more like a boat, the sea, a building...
                     kind = no_name or "No animal found"
@@ -1087,6 +1138,10 @@ def main(argv=None):
 
                     if exif:
                         kws = lab.keywords()
+                        if status == "sorted":       # the other animals in the photo: findable too
+                            for ai in also_i:
+                                if labels[ai].is_animal and labels[ai].common != lab.common:
+                                    kws = kws + [k for k in labels[ai].keywords() if k not in kws]
                         if status == "check":
                             kws = kws + ["CHECK ID"]
                         try:
@@ -2429,7 +2484,12 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
             kind, boxes = decide(detector.detect(im)) if detector else ("animal", [])
             closeups = [(close_up(im, bx), conf) for _, conf, bx in boxes]
             views = closeups + [(im, 0.5)]
-            seen.append((e, clf.probs_all(views), kind))
+            pr = clf.probs_all(views, whole_last=True)
+            if kind == "animal" and boxes and max(c for _, c, _ in boxes) < 0.5:
+                pw = clf.probs_all([(im, 1.0)])         # detector only half sure: the whole photo
+                if float(pw.masked_fill(clf.torch.tensor(animal), 0).sum()) >= 0.5:
+                    pr = pw                             # it is a landscape, not an aardwolf
+            seen.append((e, pr, kind))
             if mine is not None:
                 fingerprints[e["id"]] = clf.embed_views(closeups or [(im, 1.0)])[0]
         except Exception as ex:
