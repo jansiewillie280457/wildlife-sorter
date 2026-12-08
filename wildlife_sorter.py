@@ -232,6 +232,10 @@ NO_ANIMAL_PROMPTS = {
     "Water": "a photo of a river or waterhole with no animals",
     "Bridge": "a photo of a bridge",
     "Rocks": "a photo of rocks with no animals",
+    "Boat or ship": "a photo of a boat, ship or cruise liner",
+    "Sea or beach": "a photo of the sea, waves or a beach with no animals",
+    "Harbour or city": "a photo of a harbour, city or town",
+    "Aeroplane": "a photo of an aeroplane or helicopter",
 }
 
 MODELS = {
@@ -420,7 +424,20 @@ class Classifier:
         w = torch.tensor([float(wt) for _, wt in views]).unsqueeze(-1)
         return (p * w).sum(0) / w.sum()
 
-    def classify_groups(self, groups):
+    def embed_views(self, views):
+        """views: [(image, weight)] of ONE photo -> (picture fingerprint as a numpy vector,
+        probabilities over all labels). The fingerprint is what 'my photos' compares."""
+        torch = self.torch
+        with torch.no_grad():
+            f = self.model.encode_image(torch.stack([self.preprocess(im) for im, _ in views]).to(self.device))
+            f = f / f.norm(dim=-1, keepdim=True)
+            p = (100.0 * f @ self.text_features.T).softmax(dim=-1).cpu()
+        w = torch.tensor([float(wt) for _, wt in views]).unsqueeze(-1)
+        emb = (f.cpu().float() * w).sum(0)
+        emb = emb / emb.norm()
+        return emb.numpy(), (p * w).sum(0) / w.sum()
+
+    def classify_groups(self, groups, embeddings=None, nothing=None):
         """groups: per photo a list of (close-up image, weight). Only animal species are
         considered (MegaDetector already decided there is an animal).
         -> per photo [(label_index, probability), ...] top 3"""
@@ -432,24 +449,41 @@ class Classifier:
                 owner.append(gi)
                 wts.append(w)
         if not flat:
+            if nothing is not None:
+                nothing.extend([(0.0, "")] * len(groups))
+            if embeddings is not None:
+                embeddings.extend([None] * len(groups))
             return [[] for _ in groups]
         animal_mask = torch.tensor([l.is_animal for l in self.labels], device=self.device)
         with torch.no_grad():
             f = self.model.encode_image(torch.stack(flat).to(self.device))
             f = f / f.norm(dim=-1, keepdim=True)
             logits = 100.0 * f @ self.text_features.T
+            p_all = logits.softmax(dim=-1).cpu()
             logits = logits.masked_fill(~animal_mask, float("-inf"))
             p = logits.softmax(dim=-1).cpu()
+            not_animal = (~animal_mask).cpu()
         out = []
         for gi in range(len(groups)):
             idx = [k for k, o in enumerate(owner) if o == gi]
             if not idx:
                 out.append([])
+                if embeddings is not None:
+                    embeddings.append(None)
+                if nothing is not None:
+                    nothing.append((0.0, ""))
                 continue
             w = torch.tensor([wts[k] for k in idx]).unsqueeze(-1)
             prob = (p[idx] * w).sum(0) / w.sum()
-            vals, top = prob.topk(3)
+            if nothing is not None:
+                pa = (p_all[idx] * w).sum(0) / w.sum()
+                na = pa.masked_fill(~not_animal, 0)
+                nothing.append((float(na.sum()), self.labels[int(na.argmax())].common))
+            vals, top = prob.topk(5)
             out.append([(int(i), float(v)) for i, v in zip(top, vals)])
+            if embeddings is not None:
+                e = (f[idx].cpu().float() * w).sum(0)
+                embeddings.append((e / e.norm()).numpy())
         return out
 
 
@@ -934,6 +968,16 @@ def main(argv=None):
             detector_problem = f"{type(e).__name__}: {e}"[:200]
         _MODELS.update(detector=detector, detector_problem=detector_problem)
 
+    mine = None                     # learnt from my own sorted photos (made by "Let the AI look again")
+    try:
+        mine = MyPhotos.load()
+        if mine is not None and mine.share_needed > 1:
+            mine = None
+    except Exception as e:
+        print(f"could not read what was learnt from my photos: {e}")
+        mine = None
+    by_name = {l.common: l for l in labels if l.is_animal}
+
     new_log = not log_path.exists()
     log_f = open(log_path, "a", newline="", encoding="utf-8")
     log = csv.DictWriter(log_f, fieldnames=LOG_FIELDS)
@@ -979,11 +1023,19 @@ def main(argv=None):
                         kind, boxes = "animal", [("animal", 1.0, (0.0, 0.0, 1.0, 1.0))]
                     kinds.append(kind)
                     groups.append([(close_up(im, bx), conf) for _, conf, bx in boxes])
-                results = clf.classify_groups(groups)
+                fps, nots = [], []
+                results = clf.classify_groups(groups, embeddings=fps if mine is not None else None,
+                                              nothing=nots)
             else:
                 results = clf.classify([im for _, im in good]) if good else []
                 kinds = ["animal"] * len(good)
-            for (src, _), top, kind in zip(good, results, kinds):
+                fps, nots = [], []
+            fps = fps + [None] * (len(good) - len(fps))
+            nots = nots + [(0.0, "")] * (len(good) - len(nots))
+            for (src, _), top, kind, fp, (no_p, no_name) in zip(good, results, kinds, fps, nots):
+                if kind == "animal" and top and no_p >= 0.6:
+                    # the 'animal' looks much more like a boat, the sea, a building...
+                    kind = no_name or "No animal found"
                 if kind != "animal" or not top:
                     lab = Label("_No animal", kind if kind != "animal" else "No animal found", "")
                     status, folder = "no animal", out / "_No animal" / safe_name(lab.common)
@@ -995,8 +1047,21 @@ def main(argv=None):
                         status, folder = "no animal", out / "_No animal"
                     elif sure_enough(top, labels, args.threshold):
                         status, folder = "sorted", out / safe_name(lab.group) / lab.folder
+                        if mine is not None and fp is not None and mine.strongly_other(fp, lab.common):
+                            t = mine.correct(fp, lab.common,
+                                             [labels[i].common for i, _ in top if labels[i].is_animal])
+                            if t in by_name:           # my photos are very sure it is this one
+                                lab = by_name[t]
+                                folder = out / safe_name(lab.group) / lab.folder
+                            else:                      # my photos disagree: let Willie decide
+                                status, folder = "check", out / "_Check me" / lab.folder
                     else:
                         status, folder = "check", out / "_Check me" / lab.folder
+                        if mine is not None and fp is not None:
+                            t = mine.agrees(fp, [labels[i].common for i, _ in top if labels[i].is_animal])
+                            if t in by_name:
+                                lab = by_name[t]
+                                status, folder = "sorted", out / safe_name(lab.group) / lab.folder
                 best_p = top[0][1]
 
                 first_dest = None
@@ -2056,6 +2121,236 @@ def app2_entry(status_file, folders):
         show_finished(status_file, str(HERE / "_program_output.txt"))
 
 
+# ----------------------------------------------------------------------------- learn from my photos
+# The AI compares a photo with Willie's own sorted photos ("fingerprints" of up to 40 photos per
+# animal). When the photos that look most like it are nearly all one animal, that answer counts -
+# even when the general AI was not sure (three animals at a waterhole, Gemsbok or Roan...).
+MY_PHOTOS_FILE = HERE / "cache" / "my_photos.npz"
+MY_PHOTOS_PER_ANIMAL = 40
+MY_PHOTOS_K = 10
+
+
+class MyPhotos:
+    def __init__(self):
+        self.rel, self.label, self.srcdir, self.mtime, self.size, self.zs = [], [], [], [], [], []
+        self.vecs = None
+        self.lib = ""
+        self.share_needed = 0.80        # set by calibrate()
+        self.precision = 0.0
+        self.tested = 0
+        self.min_sim = 0.0              # the closest photo must look at least this much alike
+
+    # ---------------------------------------------------------------- saving
+    @classmethod
+    def load(cls, lib=None):
+        import numpy as np
+        b = cls()
+        try:
+            d = np.load(MY_PHOTOS_FILE, allow_pickle=False)
+            meta = json.loads(str(d["meta"]))
+        except Exception:
+            return None
+        if lib and str(Path(lib).resolve()) != meta.get("lib"):
+            # the library moved to another disc: the photos inside are the same (relative paths)
+            pass
+        b.lib = meta.get("lib", "")
+        b.share_needed = float(meta.get("share_needed", 0.80))
+        b.precision = float(meta.get("precision", 0))
+        b.tested = int(meta.get("tested", 0))
+        b.min_sim = float(meta.get("min_sim", 0.0))
+        b.rel = [str(x) for x in d["rel"]]
+        b.label = [str(x) for x in d["label"]]
+        b.srcdir = [str(x) for x in d["srcdir"]]
+        b.mtime = [float(x) for x in d["mtime"]]
+        b.size = [int(x) for x in d["size"]]
+        b.zs = [str(x) for x in d["zs"]]
+        b.vecs = d["vecs"].astype("float32")
+        return b if len(b.rel) else None
+
+    def save(self):
+        import numpy as np
+        MY_PHOTOS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        meta = {"lib": self.lib, "share_needed": self.share_needed, "precision": self.precision,
+                "tested": self.tested, "n": len(self.rel),
+                "min_sim": self.min_sim}
+        tmp = MY_PHOTOS_FILE.with_name("my_photos.tmp.npz")
+        np.savez(tmp, rel=np.array(self.rel, dtype=str), label=np.array(self.label, dtype=str),
+                 srcdir=np.array(self.srcdir, dtype=str), mtime=np.array(self.mtime, dtype="float64"),
+                 size=np.array(self.size, dtype="int64"), zs=np.array(self.zs, dtype=str),
+                 vecs=(self.vecs if self.vecs is not None else np.zeros((0, 1))).astype("float16"),
+                 meta=np.array(json.dumps(meta)))
+        os.replace(tmp, MY_PHOTOS_FILE)
+
+    # ---------------------------------------------------------------- looking up
+    def vote(self, vec, exclude=None):
+        """-> (best animal, its share of the votes 0..1, similarity of the closest photo)"""
+        import numpy as np
+        if self.vecs is None or not len(self.rel) or vec is None:
+            return None, 0.0, 0.0
+        sims = self.vecs @ np.asarray(vec, dtype="float32")
+        if exclude is not None:
+            sims = np.where(exclude, -2.0, sims)
+        k = min(MY_PHOTOS_K, len(sims))
+        top = np.argpartition(-sims, k - 1)[:k]
+        top = top[np.argsort(-sims[top])]
+        best_sim = float(sims[top[0]])
+        if best_sim <= -1.5:
+            return None, 0.0, 0.0
+        votes = {}
+        for i in top:
+            if sims[i] <= -1.5:
+                continue
+            w = float(np.exp(20.0 * (sims[i] - best_sim)))      # the closest photos count most
+            votes[self.label[i]] = votes.get(self.label[i], 0.0) + w
+        best = max(votes, key=votes.get)
+        return best, votes[best] / sum(votes.values()), best_sim
+
+    def agrees(self, vec, ai_top_names):
+        """The animal 'my photos' are sure about, or None. ai_top_names: the general AI's best 5
+        animals - the answer must be one of them (unless my photos are very sure)."""
+        best, share, sim = self.vote(vec)
+        if best is None or sim < self.min_sim:     # nothing in my photos looks really like it
+            return None
+        if share >= self.share_needed and (best in ai_top_names or share >= max(0.95, self.share_needed)):
+            return best
+        return None
+
+    def correct(self, vec, name, ai_top_names):
+        """The general AI is sure it is `name`, but my photos are very sure it is another animal
+        that the AI also had in its best 5 (Gemsbok / Roan...): -> that animal, else None."""
+        best, share, sim = self.vote(vec)
+        if best is not None and best != name and best in ai_top_names and name in self.label \
+                and sim >= self.min_sim and share >= max(0.90, self.share_needed):
+            return best
+        return None
+
+    def strongly_other(self, vec, name):
+        """True when my photos are very sure it is ANOTHER animal than `name`."""
+        best, share, sim = self.vote(vec)
+        # only when my photos know `name` too: otherwise they cannot judge it (an animal I have
+        # not sorted yet would look most like some other animal that I did sort)
+        return (best is not None and best != name and name in self.label and sim >= self.min_sim
+                and share >= max(0.90, self.share_needed))
+
+    # ---------------------------------------------------------------- self-test
+    def calibrate(self):
+        """Test on my own photos: for each one, ask the others (leaving out photos of the same
+        burst). Choose how sure 'my photos' must be so that at least 98 of 100 answers are right."""
+        import numpy as np
+        n = len(self.rel)
+        if n < 30:
+            self.share_needed, self.precision, self.tested = 1.01, 0.0, n    # too few: not used
+            return
+        rng = np.random.default_rng(1)
+        idx = rng.choice(n, size=min(n, 3000), replace=False)
+        srcdir = np.array(self.srcdir)
+        mtime = np.array(self.mtime)
+        answers, sims_right = [], []
+        for i in idx:
+            same_burst = (srcdir == srcdir[i]) & (np.abs(mtime - mtime[i]) < 300)
+            best, share, sim = self.vote(self.vecs[i], exclude=same_burst)
+            if best is None:
+                continue
+            in_ai = best in self.zs[i].split("|")
+            answers.append((share, in_ai, best == self.label[i]))
+            if best == self.label[i]:
+                sims_right.append(sim)
+        self.share_needed, self.precision = 1.01, 0.0
+        for need in [x / 100 for x in range(60, 100)]:
+            took = [ok for sh, in_ai, ok in answers if sh >= need and (in_ai or sh >= max(0.95, need))]
+            if len(took) >= 20 and sum(took) / len(took) >= 0.98:
+                self.share_needed, self.precision = need, sum(took) / len(took)
+                break
+        self.tested = len(answers)
+        # 9 of 10 right answers had a closest photo at least this alike
+        self.min_sim = float(np.percentile(sims_right, 10)) if sims_right else 1.01
+        if self.min_sim > 1:
+            self.share_needed = 1.01
+
+
+def _pick_examples(entries, per_animal):
+    """Up to per_animal sorted photos of each animal, spread over the years and trips."""
+    by = {}
+    for e in entries:
+        if e["kind"] == "sorted" and e["label"] is not None and e["label"].is_animal:
+            by.setdefault(e["label"].common, []).append(e)
+    picked = []
+    for name, es in by.items():
+        es.sort(key=lambda e: e["mtime"])
+        if len(es) <= per_animal:
+            picked += es
+        else:
+            step = len(es) / per_animal
+            picked += [es[int(k * step)] for k in range(per_animal)]
+    return picked
+
+
+def learn_my_photos(photos, clf, detector, say=None, stop_after=None):
+    """Bring the fingerprints of my photos up to date (only new or changed photos are looked at)
+    and test how far they can be trusted. Returns the MyPhotos (or None)."""
+    import numpy as np
+    lib = photos.lib
+    old = MyPhotos.load() or MyPhotos()
+    have = {r: i for i, r in enumerate(old.rel)}
+    picked = _pick_examples(photos.entries, MY_PHOTOS_PER_ANIMAL)
+    animal_names = {l.common for l in clf.labels if l.is_animal}
+    b = MyPhotos()
+    b.lib = str(Path(lib).resolve())
+    vecs, todo = [], []
+    for e in picked:
+        if e["label"].common not in animal_names:
+            continue
+        rel = str(e["path"].relative_to(lib))
+        try:
+            size = e["path"].stat().st_size
+        except OSError:
+            continue
+        i = have.get(rel)
+        if i is not None and old.size[i] == size and old.label[i] == e["label"].common:
+            b.rel.append(rel); b.label.append(old.label[i]); b.srcdir.append(old.srcdir[i])
+            b.mtime.append(old.mtime[i]); b.size.append(size); b.zs.append(old.zs[i])
+            vecs.append(old.vecs[i])
+        else:
+            todo.append((e, rel, size))
+    animal_idx = [i for i, l in enumerate(clf.labels) if l.is_animal]
+    for n, (e, rel, size) in enumerate(todo, 1):
+        if say:
+            say(state="learning", done=n, total=len(todo))
+        try:
+            im = load_image(e["path"])
+            boxes = []
+            if detector:
+                kind, boxes = decide(detector.detect(im))
+            views = [(close_up(im, bx), conf) for _, conf, bx in boxes] or [(im, 1.0)]
+            vec, p = clf.embed_views(views)
+            pa = p[animal_idx]
+            zs = "|".join(clf.labels[animal_idx[int(j)]].common for j in pa.topk(5).indices)
+        except Exception as ex:
+            print(f"  could not learn from {e['path'].name}: {ex}")
+            continue
+        src = e["log"].get("source") or str(e["path"])
+        b.rel.append(rel); b.label.append(e["label"].common); b.srcdir.append(str(Path(src).parent))
+        b.mtime.append(float(e["mtime"])); b.size.append(size); b.zs.append(zs)
+        vecs.append(vec)
+        if n % 200 == 0:                      # keep what is done, in case it is stopped
+            b.vecs = np.stack(vecs).astype("float32")
+            b.save()
+        _gentle_pause()
+        if stop_after and n >= stop_after:
+            break
+    if not vecs:
+        return None
+    b.vecs = np.stack(vecs).astype("float32")
+    if say:
+        say(state="testing", done=0, total=len(b.rel))
+    b.calibrate()
+    b.save()
+    print(f"My photos: {len(b.rel)} examples of {len(set(b.label))} animals. Trusted at "
+          f"{b.share_needed:.2f} of the votes, closest photo at least {b.min_sim:.2f} alike "
+          f"({b.precision:.1%} right in the self-test of {b.tested}).")
+    return b
+
+
 # ----------------------------------------------------------------------------- Check me: look again
 RECHECK_STATUS = "_recheck_status.json"
 
@@ -2092,14 +2387,27 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
         detector = None
     animal = [l.is_animal for l in labels]
 
+    # 0. learn from my own sorted photos (only new ones are looked at, after the first time)
+    try:
+        mine = learn_my_photos(photos, clf, detector, say=say)
+    except Exception as ex:
+        traceback.print_exc()
+        print(f"could not learn from my photos: {ex}")
+        mine = None
+    say(state="looking", done=0, total=total)
+
     # 1. look at every photo
     seen = []                       # (entry, all-label probabilities, megadetector kind)
+    fingerprints = {}               # entry id -> fingerprint (compared with my photos)
     for n, e in enumerate(items, 1):
         try:
             im = load_image(e["path"])
             kind, boxes = decide(detector.detect(im)) if detector else ("animal", [])
-            views = [(close_up(im, bx), conf) for _, conf, bx in boxes] + [(im, 0.5)]
+            closeups = [(close_up(im, bx), conf) for _, conf, bx in boxes]
+            views = closeups + [(im, 0.5)]
             seen.append((e, clf.probs_all(views), kind))
+            if mine is not None:
+                fingerprints[e["id"]] = clf.embed_views(closeups or [(im, 1.0)])[0]
         except Exception as ex:
             print(f"  could not look at {e['path'].name}: {ex}")
         say(state="looking", done=n, total=total)
@@ -2121,6 +2429,7 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
     import torch
     amask = torch.tensor(animal)
     moved_animal, moved_none, stayed, kinds_moved = 0, 0, 0, {}
+    by_mine, held_back = 0, 0
     handled = 0
     say(state="moving", done=0, total=len(seen))
     for burst in bursts:
@@ -2156,19 +2465,38 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
                 moved_none += ok
             elif nothing >= 0.30:
                 stayed += 1                    # could be a flower, a bridge...: let a person decide
-            elif sure and labels[best].common in photos.by_common:
-                ok, _ = photos.move(e["id"], labels[best].common, by_ai=True)
-                if ok:
-                    moved_animal += 1
-                    kinds_moved[labels[best].common] = kinds_moved.get(labels[best].common, 0) + 1
             else:
-                stayed += 1
+                fp = fingerprints.get(e["id"])
+                name = labels[best].common
+                ai_top = [labels[int(i)].common for i in combined.topk(5).indices]
+                if sure and mine is not None and mine.strongly_other(fp, name):
+                    target = mine.correct(fp, name, ai_top)    # my photos say clearly: another animal
+                    if target:
+                        by_mine += 1
+                    else:
+                        held_back += 1
+                elif sure:
+                    target = name
+                else:
+                    target = mine.agrees(fp, ai_top) if mine is not None else None
+                    if target:
+                        by_mine += 1
+                if target and target in photos.by_common:
+                    ok, _ = photos.move(e["id"], target, by_ai=True)
+                    if ok:
+                        moved_animal += 1
+                        kinds_moved[target] = kinds_moved.get(target, 0) + 1
+                else:
+                    stayed += 1
     top = sorted(kinds_moved.items(), key=lambda kv: -kv[1])[:8]
     summary = (f"The AI looked again at {total} Check me photos.\n"
                f"{moved_animal} went into their animal folder"
                + (" (" + ", ".join(f"{k} {v}" for k, v in top) + ")" if top else "") + ".\n"
                f"{moved_none} had no animal (bridge, rocks, landscape...) and went to No animal.\n"
-               f"{stayed} stay in Check me for you to look at.")
+               f"{stayed} stay in Check me for you to look at."
+               + (f"\n\nLearning from your own sorted photos decided {by_mine} of them"
+                  + (f", and held back {held_back} where your photos clearly showed another animal"
+                     if held_back else "") + "." if mine is not None else ""))
     print(summary)
     say(state="done", done=total, total=total, summary=summary)
     if photos.exif:
@@ -2197,7 +2525,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "7"
+VIEWER_VERSION = "8"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2927,6 +3255,8 @@ async function recheck(){
   if(!confirm('The AI looks again at all '+CHECK.length+' Check me photos - harder than the first time '
     +'(also bursts of the same animal together, and bridges, rocks and landscapes count as "no animal").\n\n'
     +'Photos it is now sure about go into their animal folder. The rest stay in Check me.\n\n'
+    +'It also learns from your own sorted photos first (up to 40 of each animal), so a Gemsbok that looks like your Gemsbok photos is recognised. '
+    +'The first time this takes 1 to 2 hours; after that only new photos are added.\n\n'
     +'This can take a while (about 1 photo a second). You can carry on with Find photos meanwhile.')) return;
   await post('/api/recheck'); watchRecheck();
 }
@@ -2940,6 +3270,8 @@ async function watchRecheck(){
     if(TAB==='check'){
       const what=s.state==='looking'?`Looking: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`
         :s.state==='moving'?`Done looking - now putting the photos in their folders: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} (${(s.moved||0).toLocaleString()} moved so far)`
+        :s.state==='learning'?`First learning from your own sorted photos: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} (only the first time takes long)`
+        :s.state==='testing'?'Testing what it learned from your photos...'
         :(s.state==='loading'?'Starting the AI...':'Reading the library...');
       $('#main').innerHTML=`<div class="loading big">The AI is looking again at the Check me photos<br><span class="muted">${what}</span></div>`;
     }
@@ -2967,7 +3299,7 @@ async function start(){
   CHECK=await get('/api/check'); CI=0;
   show(CHECK.length?'check':'find');
   const rs=await get('/api/recheck_status');
-  if(['starting','reading','loading','looking','moving'].includes(rs.state)){show('check');watchRecheck();}
+  if(['starting','reading','loading','learning','testing','looking','moving'].includes(rs.state)){show('check');watchRecheck();}
 }
 function show(t){
   TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
