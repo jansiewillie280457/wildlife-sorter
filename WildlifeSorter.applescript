@@ -1,4 +1,4 @@
--- Wildlife Sorter app (v4). Built by make_app.sh, which fills in the program folder below.
+-- Wildlife Sorter app (v5). Built by make_app.sh, which fills in the program folder below.
 -- The app only hands the dropped folders to the program and closes at once: no window stays
 -- open while it sorts, so it never gets in the way of other work. Drop more folders any time.
 -- Double-click the app while it sorts to see how far it is, or to stop it.
@@ -6,16 +6,12 @@
 property programFolder : "__PROGRAM_FOLDER__"
 
 on run
-	if isBusy() then
-		showProgress()
-		return
-	end if
+	-- v5: the start screen (Sort photos / My sorted photos) comes from the program itself.
+	-- While it sorts, it shows how far it is, with Stop sorting and Start screen.
 	try
-		set picked to choose folder with prompt "Choose a folder of photos to sort - or choose your Wildlife Library to check and find photos" with multiple selections allowed
-	on error
-		return
+		do shell script "cd " & quoted form of programFolder & " && B=https://raw.githubusercontent.com/jansiewillie280457/wildlife-sorter/main && for f in wildlife_sorter.py species.csv; do curl -fsS --max-time 20 \"$B/$f\" -o \"$f.new\" || { rm -f \"$f.new\"; continue; }; if [ \"$f\" = wildlife_sorter.py ] && ! venv/bin/python -m py_compile \"$f.new\"; then rm -f \"$f.new\"; continue; fi; mv \"$f.new\" \"$f\"; done; true"
 	end try
-	startProgram(picked)
+	do shell script "cd " & quoted form of programFolder & " && nohup venv/bin/python wildlife_sorter.py --home >> _home_output.txt 2>&1 < /dev/null &"
 end run
 
 on open droppedItems

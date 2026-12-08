@@ -1204,6 +1204,16 @@ def get_library(near_folder):
         _save_settings(settings)
         return new_lib
 
+    if settings.get("library_chosen") and lib is not None:
+        if is_moving():
+            tell("Your sorted photos are being moved to another disc right now.\n\n"
+                 "Please sort these photos when the move has finished.")
+            return None
+        if lib.exists():
+            return lib
+        tell(f"Your sorted photos are kept on {_drive_label(lib)}:\n{lib}\n\nbut that disc cannot be "
+             "found. Please connect it and try again.")
+        return None
     if lib is not None and lib.exists():
         if _drive_of(near_folder) == _drive_of(lib):
             return lib
@@ -1211,17 +1221,17 @@ def get_library(near_folder):
         if (here_lib / LOG_NAME).exists():
             ans = ask(f"These photos are on {_drive_label(near_folder)}, and there is a Wildlife Library "
                       f"there:\n{here_lib}\n\nUse that library?",
-                      ["Cancel", "Library on the Mac", "Use this library"], "Use this library", "Cancel")
+                      ["Cancel", "Keep my library", "Use this library"], "Use this library", "Cancel")
             if not ans:
                 return None
-            return lib if ans == "Library on the Mac" else use(here_lib)
+            return lib if ans == "Keep my library" else use(here_lib)
         ans = ask(f"These photos are on {_drive_label(near_folder)}, but your Wildlife Library is on "
                   f"{_drive_label(lib)}:\n{lib}\n\nWhere should the sorted photos go?\n\n"
                   f"On the drive: a Wildlife Library is made next to your photos:\n{here_lib}",
-                  ["Cancel", "Library on the Mac", "On the drive"], "On the drive", "Cancel")
+                  ["Cancel", "Keep my library", "On the drive"], "On the drive", "Cancel")
         if not ans:
             return None
-        if ans == "Library on the Mac":
+        if ans == "Keep my library":
             return lib
         n_old = sum(1 for r, _, fs in os.walk(lib) for f in fs
                     if Path(f).suffix.lower() in PHOTO_EXTS | RAW_EXTS)
@@ -1872,16 +1882,17 @@ def show_finished(status_file, output_file=None):
         summary = summary[:1800] + "\n..."
     subprocess.Popen(["afplay", "/System/Library/Sounds/Glass.aiff"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if open_path:
-        if ask("Finished!\n\n" + summary, ["Close", "Open folder"], "Open folder") == "Open folder":
-            subprocess.run(["open", open_path])
-    else:
-        ask("Finished!\n\n" + summary, ["Close"], "Close")
+    if ask("Finished!\n\n" + summary, ["Start screen", "Close"], "Close") == "Start screen":
+        start_home_in_background()
 
 
 def app_main(paths, status_file, two=False):
     """two=True: the new app (v3), which stays free for more drops while this sorts."""
     paths = [Path(p) for p in paths if Path(p).is_dir()]
+    if is_moving():
+        _set_status(status_file, "FINISHED\nYour sorted photos are being moved to another disc right now. "
+                    "Please sort these photos when the move has finished.")
+        return
     if two and not _become_runner():
         return app_add(paths, status_file)
     if not paths:
@@ -2175,7 +2186,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "4"
+VIEWER_VERSION = "5"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2624,10 +2635,18 @@ def viewer_main():
     except Exception:
         pass
 
+    if is_moving():
+        tell("Your sorted photos are being moved to another disc right now.\n\n"
+             "Double-click Wildlife Sorter to see how far it is.")
+        return
     lib = _load_settings().get("library")
     if not lib or not Path(lib).is_dir():
-        tell("Your Wildlife Library could not be found.\n\nSort a folder of photos first "
-             "(drop it on Wildlife Sorter) - the library is made then.")
+        if lib:
+            tell(f"Your sorted photos are kept on {_drive_label(lib)}:\n{lib}\n\nbut that disc cannot be "
+                 "found. Please connect it and try again.")
+        else:
+            tell("There are no sorted photos yet.\n\nSort a folder of photos first - "
+                 "the Wildlife Library is made then.")
         return
 
     # already open? then just show it again
@@ -2677,7 +2696,8 @@ def viewer_main():
                 elif u.path == "/api/hello":
                     self._send(f"wildlife {VIEWER_VERSION}".encode(), "text/plain")
                 elif u.path == "/api/status":
-                    self._send({"ready": photos.ready, "scanned": photos.scanned, "lib": str(photos.lib)})
+                    self._send({"ready": photos.ready, "scanned": photos.scanned, "lib": str(photos.lib),
+                                "drive": _drive_of(photos.lib) or "this Mac"})
                 elif u.path == "/api/labels":
                     self._send(photos.all_labels())
                 elif u.path == "/api/species":
@@ -2730,6 +2750,12 @@ def viewer_main():
                         subprocess.run(["open", "-R", str(e["path"])] if path == "/api/reveal"
                                        else ["open", str(e["path"])])
                     self._send({"ok": bool(e)})
+                elif path == "/api/home":
+                    start_home_in_background()
+                    self._send({"ok": True})
+                elif path == "/api/change_place":
+                    start_home_in_background("place")
+                    self._send({"ok": True})
                 elif path == "/api/recheck":
                     self._send({"ok": start_recheck_in_background()})
                 elif path == "/api/refresh":
@@ -2795,6 +2821,7 @@ header .right{margin-left:auto;display:flex;gap:10px}
 .btn.main:hover{background:var(--accent2)}
 .btn.warn{color:var(--warn)}
 header .btn{background:transparent;color:#e6e0cf;border-color:#55623f}
+header .place{color:#cfc8b4;font-size:15px;align-self:center;margin-right:6px}
 main{padding:24px 28px 60px;max-width:1500px;margin:0 auto}
 .muted{color:var(--soft)}
 .big{font-size:20px}
@@ -2865,8 +2892,10 @@ td.sci{font-style:italic;color:var(--soft)}
     <button id="t-species" onclick="show('species')">Species list</button>
   </nav>
   <div class="right">
+    <span id="place" class="place"></span>
+    <button class="btn" onclick="changePlace()" title="Move your sorted photos to another disc">Move to another disc</button>
     <button class="btn" onclick="refresh()" title="Read the library again (after sorting more photos)">Refresh</button>
-    <button class="btn" onclick="quit()">Close</button>
+    <button class="btn" onclick="goHome()">Home</button>
   </div>
 </header>
 <main id="main"><div class="loading big">Opening your Wildlife Library...</div></main>
@@ -2918,6 +2947,7 @@ async function waitReady(){
 }
 async function start(){
   await waitReady();
+  const st=await get('/api/status'); $('#place').textContent='Kept on: '+st.drive;
   LABELS=await get('/api/labels');
   $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('');
   CHECK=await get('/api/check'); CI=0;
@@ -3085,6 +3115,11 @@ function drawSpeciesTable(){
 }
 /* ---------------- general */
 async function refresh(){await post('/api/refresh');await new Promise(r=>setTimeout(r,300));await waitReady();CHECK=await get('/api/check');CI=0;RESULTS=[];show(TAB);toast('Library read again')}
+async function goHome(){await post('/api/home');document.body.innerHTML='<div class="loading big">The Wildlife Sorter start screen is open.<br><span class="muted">You can close this browser tab.</span></div>';post('/api/quit')}
+async function changePlace(){
+  if(!confirm('Move your sorted photos to another disc?\n\nThis window closes, and Wildlife Sorter asks you where they must go.')) return;
+  await post('/api/change_place');document.body.innerHTML='<div class="loading big">Wildlife Sorter is asking where your sorted photos must go.<br><span class="muted">You can close this browser tab.</span></div>';
+}
 async function quit(){await post('/api/quit');document.body.innerHTML='<div class="loading big">The Wildlife Library window is closed. You can close this browser tab.</div>'}
 document.addEventListener('keydown',e=>{
   if(['INPUT','SELECT'].includes(e.target.tagName)||$('#newanimal')) return;
@@ -3108,9 +3143,379 @@ start();
 
 
 
+# ----------------------------------------------------------------------------- start screen
+MOVE_STATUS = HERE / "_move_status.json"
+MOVE_LOCK = HERE / "_moving.lock"
+OLD_COPY_NAME = "Wildlife Library (old copy - can be deleted)"
+
+
+def is_moving():
+    """True while the sorted photos are being moved to another disc."""
+    import fcntl
+    try:
+        fh = open(MOVE_LOCK, "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        fh.close()
+
+
+def _lock_held(name):
+    import fcntl
+    try:
+        fh = open(HERE / name, "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        fh.close()
+
+
+def start_home_in_background(what="home"):
+    out = open(HERE / "_home_output.txt", "a")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--home", what], cwd=str(HERE),
+                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                     start_new_session=True)
+
+
+def _choose_folders(prompt, multiple=True):
+    script = ('set picked to choose folder with prompt ' + _q(prompt) +
+              (' with multiple selections allowed' if multiple else '') + '\n'
+              'if class of picked is not list then set picked to {picked}\n'
+              'set out to ""\nrepeat with f in picked\nset out to out & POSIX path of f & linefeed\nend repeat\n'
+              'return out')
+    ok, out = _osa(script)
+    if not ok:
+        return []
+    return [ln.rstrip("/") or "/" for ln in out.splitlines() if ln.strip()]
+
+
+def _place_text(lib):
+    if not lib:
+        return "There are no sorted photos yet."
+    where = f'the external disc "{_drive_of(lib)}"' if _drive_of(lib) else "this Mac"
+    if not Path(lib).is_dir():
+        return f"Your sorted photos are kept on {where} - but it is not connected now."
+    return f"Your sorted photos are kept on {where}:\n{lib}"
+
+
+def _busy_window():
+    """Sorting is busy: how far, Stop, or the start screen. Returns 'home' or None."""
+    st = _read_status(str(HERE / "_run_status.txt")).split()
+    msg = "Wildlife Sorter is busy."
+    if len(st) >= 3 and st[0] == "RUN":
+        msg = f"Wildlife Sorter is sorting:\n\n{st[1]} of {st[2]} photos done."
+        if len(st) >= 5:
+            msg += f"\nAbout {st[3]} {st[4]} left."
+    elif st and st[0] == "LOADING":
+        msg = "Wildlife Sorter is starting the AI..."
+    elif st and st[0] == "FINDING":
+        msg = "Wildlife Sorter is looking for photos..."
+    msg += "\n\nYou can carry on working, and drop more folders on Wildlife Sorter any time."
+    b = ask(msg, ["Stop sorting", "Start screen", "OK"], "OK", "OK")
+    if b == "Stop sorting":
+        if ask("Stop sorting?\n\nNothing is lost - sort the folders again later and it carries on "
+               "where it stopped.", ["Keep sorting", "Stop"], "Keep sorting", "Keep sorting") == "Stop":
+            subprocess.run(["pkill", "-TERM", "-f", "wildlife_sorter[.]py --app2"])
+        return None
+    return "home" if b == "Start screen" else None
+
+
+def _sorting_running():
+    r = subprocess.run(["pgrep", "-f", "wildlife_sorter[.]py --app2"], capture_output=True)
+    return r.returncode == 0
+
+
+def _start_sorting(folders):
+    status = str(HERE / "_run_status.txt")
+    out = HERE / "_program_output.txt"
+    if not _sorting_running():
+        try:
+            os.remove(status)
+        except OSError:
+            pass
+        out.write_text("")
+    fh = open(out, "a")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--app2", status] + folders,
+                     cwd=str(HERE), stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
+                     start_new_session=True)
+
+
+def _move_window():
+    try:
+        st = json.loads(MOVE_STATUS.read_text())
+    except Exception:
+        st = {}
+    msg = "Your sorted photos are being moved to another disc."
+    if st.get("total"):
+        msg += f"\n\n{st.get('done', 0):,} of {st['total']:,} files copied."
+    if st.get("to"):
+        msg += f"\n\nTo: {st['to']}"
+    msg += ("\n\nKeep both discs connected. You can carry on working - a window comes up when it is "
+            "finished. Sorting and My sorted photos are back after that.")
+    ask(msg, ["OK"], "OK", "OK")
+
+
+def home_main(what="home"):
+    """The start screen: Sort photos, or My sorted photos. The two stay apart."""
+    while True:
+        if is_moving():
+            _move_window()
+            return
+        if what == "place":
+            change_place()
+            return
+        if _sorting_running() and what != "home-now":
+            if _busy_window() != "home":
+                return
+        what = "home"
+        settings = _load_settings()
+        lib = settings.get("library")
+        b = ask("What would you like to do?\n\n" + _place_text(lib) +
+                ("\n\n(Sorting is busy - new folders join the list.)" if _sorting_running() else ""),
+                ["Close", "My sorted photos", "Sort photos"], "Sort photos", "Close")
+        if b == "Sort photos":
+            folders = _choose_folders("Choose the folder(s) of photos to sort")
+            if folders:
+                _start_sorting(folders)
+            return
+        if b == "My sorted photos":
+            if lib and Path(lib).is_dir():
+                start_viewer_in_background()
+                return
+            tell(_place_text(lib) if lib else
+                 "There are no sorted photos yet.\n\nChoose Sort photos first - the Wildlife Library "
+                 "is made then.")
+            continue
+        return
+
+
+def _fix_paths(lib, old, new):
+    """The lists in the library remember where each photo is: point them to the new place."""
+    old, new = str(old).rstrip("/") + "/", str(new).rstrip("/") + "/"
+    for f in list(Path(lib).glob("*.csv")) + list(Path(lib).glob("*.txt")):
+        try:
+            t = f.read_text(encoding="utf-8")
+            if old in t:
+                tmp = f.with_name(f.name + ".tmp")
+                tmp.write_text(t.replace(old, new), encoding="utf-8")
+                os.replace(tmp, f)
+        except Exception:
+            pass
+
+
+def _quit_viewer():
+    import urllib.request
+    for port in range(VIEWER_PORT, VIEWER_PORT + 10):
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"{}",
+                                         headers={"X-Wildlife": "1"}, method="POST")
+            urllib.request.urlopen(req, timeout=3).read()
+        except Exception:
+            pass
+
+
+def _gb(n):
+    return f"{n / 1e9:,.1f} GB"
+
+
+def change_place():
+    """Choose where the sorted photos are kept: move them to another disc, or use a library that
+    is already there."""
+    settings = _load_settings()
+    lib = settings.get("library")
+    if _sorting_running() or sort_is_busy():
+        tell("Wildlife Sorter is sorting right now.\n\nPlease move your sorted photos when the sorting "
+             "has finished.")
+        return
+    if _lock_held("_recheck.lock") or _lock_held("_keywords.lock"):
+        tell("Wildlife Sorter is still busy with your sorted photos (looking again, or adding "
+             "keywords).\n\nPlease try again a bit later.")
+        return
+    old = Path(lib) if lib else None
+    if old is None or not old.is_dir():
+        b = ask(_place_text(lib) + "\n\nChoose a Wildlife Library that is on another disc?",
+                ["Cancel", "Choose library"], "Choose library", "Cancel")
+        if b == "Choose library":
+            _use_existing(old)
+        return
+    b = ask(_place_text(lib) + "\n\nMove them to another disc?\n\n"
+            "(If you already copied the Wildlife Library to the other disc yourself, choose "
+            "\"It is already there\".)",
+            ["Cancel", "It is already there", "Move them"], "Move them", "Cancel")
+    if b == "It is already there":
+        _use_existing(old)
+        return
+    if b != "Move them":
+        return
+    picked = _choose_folders("Choose the disc (or a folder on it) for your sorted photos", multiple=False)
+    if not picked:
+        return
+    dest = Path(picked[0])
+    new = dest if dest.name == "Wildlife Library" else dest / "Wildlife Library"
+    try:
+        same = new.resolve() == old.resolve() or old.resolve() in new.resolve().parents
+    except OSError:
+        same = False
+    if same:
+        tell("That is where your sorted photos are already. Please choose another disc.")
+        return
+    if (new / LOG_NAME).exists() and str(new) != settings.get("moving_to"):
+        if ask(f"There is already a Wildlife Library there:\n{new}\n\nUse that one?",
+               ["Cancel", "Use that one"], "Use that one", "Cancel") == "Use that one":
+            _use_existing(old, new)
+        return
+    files = [Path(r) / f for r, _, fs in os.walk(old) for f in fs if f != ".DS_Store"]
+    size = 0
+    for f in files:
+        try:
+            size += f.stat().st_size
+        except OSError:
+            pass
+    probe = dest
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    free = shutil.disk_usage(probe).free
+    if free < size * 1.02 + 200e6:
+        tell(f"There is not enough room there.\n\nYour sorted photos need {_gb(size)}, "
+             f"but there is only {_gb(free)} free.")
+        return
+    nphotos = sum(1 for f in files if f.suffix.lower() in PHOTO_EXTS | RAW_EXTS)
+    if ask(f"Copy your {nphotos:,} sorted photos ({_gb(size)}) to:\n{new}\n\n"
+           "This can take a few hours. Keep both discs connected. You can carry on working - a window "
+           "comes up when it is finished.\n\nAfterwards the old library is kept as a backup, renamed to\n"
+           f"\"{OLD_COPY_NAME}\".\nYou can delete it yourself when you are happy.",
+           ["Cancel", "Copy them"], "Copy them", "Cancel") != "Copy them":
+        return
+    move_library(old, new, files)
+
+
+def move_library(old, new, files=None):
+    import fcntl
+    lock = open(MOVE_LOCK, "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        tell("Your sorted photos are already being moved.")
+        return
+    old, new = Path(old), Path(new)
+    _quit_viewer()
+    settings = _load_settings()
+    settings["moving_to"] = str(new)
+    _save_settings(settings)
+    if files is None:
+        files = [Path(r) / f for r, _, fs in os.walk(old) for f in fs if f != ".DS_Store"]
+    total = len(files)
+
+    def status(**kw):
+        try:
+            MOVE_STATUS.write_text(json.dumps(dict(kw, total=total, to=str(new), frm=str(old))))
+        except OSError:
+            pass
+
+    problems = []
+    status(state="copying", done=0)
+    _keep_awake()
+    for k, f in enumerate(files, 1):
+        d = new / f.relative_to(old)
+        try:
+            if not (d.exists() and d.stat().st_size == f.stat().st_size):   # carries on after a stop
+                d.parent.mkdir(parents=True, exist_ok=True)
+                tmp = d.with_name(d.name + ".copying")
+                shutil.copy2(f, tmp)
+                os.replace(tmp, d)
+        except Exception as e:
+            problems.append(f"{f.name}: {e}")
+            if len(problems) > 20:
+                break
+        if k % 25 == 0 or k == total:
+            status(state="copying", done=k)
+    missing = [f for f in files
+               if not (new / f.relative_to(old)).exists()
+               or (new / f.relative_to(old)).stat().st_size != f.stat().st_size]
+    if problems or missing:
+        status(state="failed", done=total - len(missing))
+        lock.close()
+        tell(f"The copy did not finish ({len(missing):,} files are missing on the new disc - is it "
+             "full, or was a disc disconnected?).\n\nNothing is lost: your sorted photos are still where "
+             "they were, and Wildlife Sorter keeps using them.\n\nChoose My sorted photos > Move to another "
+             "disc again and it carries on where it stopped.\n\n" + "\n".join(problems[:5]))
+        return
+    _fix_paths(new, old, new)
+    try:
+        _fix_paths(new, old.resolve(), new.resolve())
+    except OSError:
+        pass
+    settings = _load_settings()
+    settings["library"] = str(new.resolve())
+    settings["library_chosen"] = True
+    settings.pop("moving_to", None)
+    _save_settings(settings)
+    backup = old.with_name(OLD_COPY_NAME)
+    n = 2
+    while backup.exists():
+        backup = old.with_name(f"{OLD_COPY_NAME} {n}")
+        n += 1
+    renamed = True
+    try:
+        os.rename(old, backup)
+    except OSError:
+        renamed = False
+    status(state="done", done=total)
+    lock.close()
+    subprocess.Popen(["afplay", "/System/Library/Sounds/Glass.aiff"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    msg = (f"Finished! Your sorted photos are now kept here:\n{new}\n\n"
+           "From now on, newly sorted photos go there too.\n\n")
+    msg += (f"The old library is kept as a backup:\n{backup}\nYou can delete it in Finder when you are happy."
+            if renamed else f"The old library is still here as a backup:\n{old}\n"
+                            "You can delete it in Finder when you are happy.")
+    if ask(msg, ["Close", "My sorted photos"], "My sorted photos") == "My sorted photos":
+        start_viewer_in_background()
+
+
+def _use_existing(old, chosen=None):
+    if chosen is None:
+        picked = _choose_folders("Choose your Wildlife Library on the other disc", multiple=False)
+        if not picked:
+            return
+        chosen = Path(picked[0])
+        if not (chosen / LOG_NAME).exists() and (chosen / "Wildlife Library" / LOG_NAME).exists():
+            chosen = chosen / "Wildlife Library"
+    if not (chosen / LOG_NAME).exists():
+        tell("That folder is not a Wildlife Library (sorted photos).\n\nPlease choose the folder called "
+             "\"Wildlife Library\".")
+        return
+    if old is not None:
+        _fix_paths(chosen, old, chosen)
+        try:
+            _fix_paths(chosen, Path(old).resolve(), chosen.resolve())
+        except OSError:
+            pass
+    settings = _load_settings()
+    settings["library"] = str(chosen.resolve())
+    settings["library_chosen"] = True
+    _save_settings(settings)
+    tell(f"Done. Your sorted photos are now taken from here:\n{chosen}\n\n"
+         "Newly sorted photos go there too.")
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--viewer":
         viewer_main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--home":
+        home_main(sys.argv[2] if len(sys.argv) > 2 else "home")
     elif len(sys.argv) > 1 and sys.argv[1] == "--recheck":
         import fcntl
         _rc_lock = open(HERE / "_recheck.lock", "a")
