@@ -2688,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "16"
+VIEWER_VERSION = "17"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3438,6 +3438,9 @@ def viewer_main():
                 elif path == "/api/change_place":
                     start_home_in_background("place")
                     self._send({"ok": True})
+                elif path == "/api/export":
+                    start_home_in_background("export")
+                    self._send({"ok": True})
                 elif path == "/api/recheck":
                     self._send({"ok": start_recheck_in_background()})
                 elif path == "/api/recheck_stop":
@@ -3603,6 +3606,7 @@ td.sci{font-style:italic;color:var(--soft)}
   </nav>
   <div class="right">
     <span id="place" class="place"></span>
+    <button class="btn" onclick="exportCopy()" title="A neat copy of your sorted photos on another disc">Copy to another disc</button>
     <button class="btn" onclick="changePlace()" title="Move your sorted photos to another disc">Move to another disc</button>
     <button class="btn" onclick="refresh()" title="Read the library again (after sorting more photos)">Refresh</button>
     <button class="btn" onclick="goHome()">Home</button>
@@ -3949,6 +3953,10 @@ function drawSpeciesTable(){
 /* ---------------- general */
 async function refresh(){await post('/api/refresh');await new Promise(r=>setTimeout(r,300));await waitReady();CHECK=await get('/api/check');CI=0;RESULTS=[];show(TAB);toast('Library read again')}
 async function goHome(){await post('/api/home');document.body.innerHTML='<div class="loading big">The Wildlife Sorter start screen is open.<br><span class="muted">You can close this browser tab.</span></div>';post('/api/quit')}
+async function exportCopy(){
+  await post('/api/export');
+  toast('Wildlife Sorter asks where the copy must go - look for its window');
+}
 async function changePlace(){
   if(!confirm('Move your sorted photos to another disc?\n\nThis window closes, and Wildlife Sorter asks you where they must go.')) return;
   await post('/api/change_place');document.body.innerHTML='<div class="loading big">Wildlife Sorter is asking where your sorted photos must go.<br><span class="muted">You can close this browser tab.</span></div>';
@@ -4113,6 +4121,12 @@ def home_main(what="home"):
             return
         if what == "place":
             change_place()
+            return
+        if _lock_held("_exporting.lock"):
+            _export_window()
+            return
+        if what == "export":
+            export_flow()
             return
         if _sorting_running() and what != "home-now":
             if _busy_window() != "home":
@@ -4348,6 +4362,157 @@ def _use_existing(old, chosen=None):
     tell(f"Done. Your sorted photos are now taken from here:\n{chosen}\n\n"
          "Newly sorted photos go there too.")
 
+
+
+# ----------------------------------------------------------------------------- copy to another disc
+EXPORT_STATUS = HERE / "_export_status.json"
+EXPORT_NAME = "Sorted Photos"
+
+
+def _export_window():
+    try:
+        st = json.loads(EXPORT_STATUS.read_text())
+    except Exception:
+        st = {}
+    msg = "Your sorted photos are being copied to another disc."
+    if st.get("total"):
+        msg += f"\n\n{st.get('done', 0):,} of {st['total']:,} files copied."
+    if st.get("to"):
+        msg += f"\n\nTo: {st['to']}"
+    msg += "\n\nKeep both discs connected. A window comes up when it is finished."
+    ask(msg, ["OK"], "OK", "OK")
+
+
+def _export_plan(lib):
+    """-> [(source folder in the library, folder in the copy)]: the animals under 'Wildlife', and
+    each of Willie's own categories (Grandchildren, Family...) as its own folder.
+    Check me, the AI's 'no animal' folders and the program's files are left out."""
+    lib = Path(lib)
+    plan = []
+    for g in sorted(lib.iterdir()):
+        if g.is_dir() and not g.name.startswith((".", "_")):
+            plan.append((g, Path("Wildlife") / g.name))
+    cats = list(DEFAULT_CATEGORIES)
+    try:
+        cats += [ln.strip() for ln in (lib / CATEGORIES_FILE).read_text(encoding="utf-8").splitlines()
+                 if ln.strip()]
+    except OSError:
+        pass
+    for c in dict.fromkeys(cats):
+        d = lib / "_No animal" / safe_name(c)
+        if d.is_dir():
+            plan.append((d, Path(safe_name(c))))
+    return plan
+
+
+def export_flow():
+    """Copy to another disc: a neat copy of the finished folders. The library stays as it is."""
+    settings = _load_settings()
+    lib = settings.get("library")
+    if not lib or not Path(lib).is_dir():
+        tell(_place_text(lib))
+        return
+    plan = _export_plan(lib)
+    if not plan:
+        tell("There are no sorted photos to copy yet.")
+        return
+    shown = "\n".join(f"-  {dst}" for _, dst in plan if dst.parts[0] != "Wildlife")
+    if ask("Copy your sorted photos to another disc?\n\nYou get one folder \"" + EXPORT_NAME + "\" with:\n"
+           "-  Wildlife (Birds, Mammals, Reptiles... one folder per animal)\n" + shown +
+           "\n\nCheck me and the program's own files are left out. Your Wildlife Library stays as it is.",
+           ["Cancel", "Choose disc"], "Choose disc", "Cancel") != "Choose disc":
+        return
+    picked = _choose_folders("Choose the disc (or a folder on it) for the copy", multiple=False)
+    if not picked:
+        return
+    dest = Path(picked[0]) / EXPORT_NAME
+    try:
+        if Path(lib).resolve() in dest.resolve().parents or dest.resolve() == Path(lib).resolve():
+            tell("Please choose a place outside your Wildlife Library.")
+            return
+    except OSError:
+        pass
+    jobs = []
+    for src, rel in plan:
+        for root, _, files in os.walk(src):
+            for f in files:
+                if f == ".DS_Store" or f.startswith("._"):
+                    continue
+                a = Path(root) / f
+                jobs.append((a, dest / rel / a.relative_to(src)))
+    size = 0
+    for a, _ in jobs:
+        try:
+            size += a.stat().st_size
+        except OSError:
+            pass
+    already = 0
+    for a, b in jobs:
+        try:
+            if b.exists() and b.stat().st_size == a.stat().st_size:
+                already += a.stat().st_size
+        except OSError:
+            pass
+    free = shutil.disk_usage(Path(picked[0])).free
+    if free < (size - already) * 1.02 + 200e6:
+        tell(f"There is not enough room there.\n\nThe copy needs {_gb(size - already)}, "
+             f"but there is only {_gb(free)} free.")
+        return
+    nphotos = sum(1 for a, _ in jobs if a.suffix.lower() in PHOTO_EXTS | RAW_EXTS)
+    if ask(f"Copy {nphotos:,} photos ({_gb(size)}) to:\n{dest}\n\n"
+           + ("A copy made earlier is there: only new and changed photos are copied.\n\n" if already else "")
+           + "This can take a while. Keep both discs connected. You can carry on working - a window "
+           "comes up when it is finished.", ["Cancel", "Copy"], "Copy", "Cancel") != "Copy":
+        return
+    export_copy(jobs, dest)
+
+
+def export_copy(jobs, dest):
+    import fcntl
+    lock = open(HERE / "_exporting.lock", "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        tell("A copy is already being made.")
+        return
+    total = len(jobs)
+
+    def status(**kw):
+        try:
+            EXPORT_STATUS.write_text(json.dumps(dict(kw, total=total, to=str(dest))))
+        except OSError:
+            pass
+
+    _keep_awake()
+    problems, copied = [], 0
+    status(state="copying", done=0)
+    for k, (a, b) in enumerate(jobs, 1):
+        try:
+            if not (b.exists() and b.stat().st_size == a.stat().st_size):
+                b.parent.mkdir(parents=True, exist_ok=True)
+                tmp = b.with_name(b.name + ".copying")
+                shutil.copy2(a, tmp)
+                os.replace(tmp, b)
+                copied += 1
+        except Exception as e:
+            problems.append(f"{a.name}: {e}")
+            if len(problems) > 20:
+                break
+        if k % 25 == 0 or k == total:
+            status(state="copying", done=k)
+    status(state="done", done=total)
+    lock.close()
+    subprocess.Popen(["afplay", "/System/Library/Sounds/Glass.aiff"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if problems:
+        msg = (f"The copy did not finish ({len(problems)} problems - is the disc full, or was it "
+               "disconnected?).\n\nChoose Copy to another disc again and it carries on where it stopped.\n\n"
+               + "\n".join(problems[:5]))
+    else:
+        msg = (f"Finished! Your sorted photos are copied to:\n{dest}\n\n"
+               f"{copied:,} files copied" + (" (the others were there already)." if copied < total else "."))
+    if ask(msg, ["Close", "Show in Finder"], "Show in Finder") == "Show in Finder":
+        subprocess.run(["open", str(dest)])
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--viewer":
