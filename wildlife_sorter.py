@@ -2688,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "21"
+VIEWER_VERSION = "22"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3917,6 +3917,29 @@ function setQCheck(){LASTQ='check me';LASTSP='';LASTSUB='';TICKED.clear();show('
 function doSearch(){LASTQ=$('#q').value.trim();LASTSP='';LASTSUB='';TICKED.clear();drawTickbar();runSearch(0)}
 function findSpecies(en){LASTSP=en;LASTQ='';LASTSUB='';TICKED.clear();drawTickbar();show('find')}
 async function newCatChip(){const t=await catTarget('new'); if(t){SPECIES=null;drawSpecies()}}
+function topCats(others){   /* 'Kleinkinders - Tivan' counted under 'Kleinkinders' (the names show inside it) */
+  const out={};
+  for(const [k,n] of Object.entries(others)){
+    const head=k.split(' - ')[0], top=k.includes(' - ')&&(head in others||CATS.includes(head))?head:k;
+    out[top]=(out[top]||0)+n;
+  }
+  return out;
+}
+function namesBar(){   /* inside a category: its names as buttons */
+  if(!LASTSUB||!CATS.includes(LASTSUB)) return '';
+  const head=LASTSUB.split(' - ')[0], others=(SPECIES&&SPECIES.others)||{};
+  const names=CATS.filter(c=>c.startsWith(head+' - '));
+  const chip=(sub,label)=>`<span class="chip ${sub===LASTSUB?'on':''}" onclick="findOther('${esc(sub).replace(/'/g,"\\'")}')">${esc(label)}${sub in others?' ('+others[sub].toLocaleString()+')':''}</span>`;
+  return `<div class="sortbar noprint" style="margin-top:6px">${chip(head, head+' (no name yet)')}${names.map(c=>chip(c,c.slice(head.length+3))).join('')}
+    <span class="chip" onclick="addNameChip('${esc(head).replace(/'/g,"\\'")}')">+ Add a name</span></div>`;
+}
+async function addNameChip(head){
+  let n=prompt(`Name to add under ${head} (for example: Tivan):`); if(!n||!n.trim()) return;
+  n=n.trim(); const r=await post('/api/addcategory',{name:head+' - '+n.charAt(0).toUpperCase()+n.slice(1)});
+  if(!r.ok){alert(r.message);return}
+  CATS=await get('/api/categories'); SPECIES=null; try{SPECIES=await get('/api/species')}catch(e){}
+  runSearch(0); toast(`${r.name} added - tick photos and choose it in the bar at the bottom`);
+}
 async function renameCat(){
   const old=LASTSUB, n=prompt(`New name for "${old}":`, old); if(!n||!n.trim()||n.trim()===old) return;
   toast('Renaming...');
@@ -3924,14 +3947,16 @@ async function renameCat(){
   toast(`"${old}" is now "${r.name}"`);
   CATS=await get('/api/categories'); SPECIES=null; LASTSUB=r.name; runSearch(0);
 }
-function findOther(sub){LASTSUB=sub;LASTSP='';LASTQ='';TICKED.clear();drawTickbar();show('find')}
+async function ensureSpecies(){if(!SPECIES){try{SPECIES=await get('/api/species')}catch(e){}}}
+async function findOther(sub){await ensureSpecies();LASTSUB=sub;LASTSP='';LASTQ='';TICKED.clear();drawTickbar();show('find')}
 async function runSearch(offset){
   const r=await get(`/api/search?q=${encodeURIComponent(LASTQ)}&species=${encodeURIComponent(LASTSP)}&sub=${encodeURIComponent(LASTSUB)}&offset=${offset}`);
   if(!offset) RESULTS=[];
   RESULTS=RESULTS.concat(r.items);
   const title=LASTSUB?esc(LASTSUB):LASTSP?(()=>{const l=LABELS.find(x=>x.en===LASTSP);return both(LASTSP,l&&l.af)})():`"${esc(LASTQ)}"`;
   $('#res').innerHTML=`<p class="big">${r.total.toLocaleString()} photo${r.total===1?'':'s'} &middot; ${title}
-     ${LASTSUB&&CATS.includes(LASTSUB)?`<button class="btn" style="margin-left:12px" onclick="renameCat()">Rename this category</button>`:''}</p>
+     ${LASTSUB&&CATS.includes(LASTSUB)?`<button class="btn" style="margin-left:12px" onclick="renameCat()">Rename</button>`:''}</p>
+   ${namesBar()}
    <p class="muted small noprint">Tick the photos that are in the wrong place (click the square; hold Shift to tick a whole row of photos), then choose where they must go. <a href="#" onclick="tickAll();return false">Tick all ${RESULTS.length} shown</a></p>
    <div class="grid">${RESULTS.map((p,i)=>`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
    ${RESULTS.length<r.total?`<p style="text-align:center"><button class="btn" onclick="runSearch(${RESULTS.length})">Show more</button></p>`:''}`;
@@ -4060,7 +4085,7 @@ function drawSpeciesTable(){
     <div class="stat" style="cursor:pointer" onclick="GROUP='Mammals';drawSpeciesTable()"><b>${count('Mammals')}</b>mammal species</div>
     <div class="stat"><b>${SPECIES.photos.toLocaleString()}</b>sorted photos</div>
     <div class="stat noprint" style="cursor:pointer" onclick="show('check')"><b>${SPECIES.check.toLocaleString()}</b>to check</div></div>
-   ${Object.keys(SPECIES.others||{}).length?`<div class="sortbar noprint">My categories &amp; other photos: ${Object.entries(SPECIES.others).sort((a,b)=>{const ia=CATS.indexOf(a[0]),ib=CATS.indexOf(b[0]);return (ia<0)-(ib<0)||(ia>=0?ia-ib:b[1]-a[1])}).map(([k,n])=>`<span class="chip" onclick="findOther('${esc(k).replace(/'/g,"\\'")}')">${esc(k)} (${n.toLocaleString()})</span>`).join('')}<span class="chip" onclick="newCatChip()">+ New category</span></div>`:''}
+   ${Object.keys(SPECIES.others||{}).length?`<div class="sortbar noprint">My categories &amp; other photos: ${Object.entries(topCats(SPECIES.others)).sort((a,b)=>{const ia=CATS.indexOf(a[0]),ib=CATS.indexOf(b[0]);return (ia<0)-(ib<0)||(ia>=0?ia-ib:b[1]-a[1])}).map(([k,n])=>`<span class="chip" onclick="findOther('${esc(k).replace(/'/g,"\\'")}')">${esc(k)} (${n.toLocaleString()})</span>`).join('')}<span class="chip" onclick="newCatChip()">+ New category</span></div>`:''}
    <div class="groupchips noprint"><span class="chip ${GROUP?'':'on'}" onclick="GROUP='';drawSpeciesTable()">All (${count('')})</span>${groups.map(g=>`<span class="chip ${g===GROUP?'on':''}" onclick="GROUP='${esc(g)}';drawSpeciesTable()">${esc(g)} (${count(g)})</span>`).join('')}
      <button class="btn" style="margin-left:auto" onclick="window.print()">Print this list</button></div>
    <div class="sortbar noprint">Sort: ${[['en','A–Z English'],['af','A–Z Afrikaans'],['n','Most photos'],['first','First year']].map(([k,t])=>`<span class="chip ${SORT===k?'on':''}" onclick="setSort('${k}')">${t}</span>`).join('')}</div>
