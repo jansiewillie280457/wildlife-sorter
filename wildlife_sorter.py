@@ -1639,17 +1639,43 @@ def _read_tags(folder):
         return []
 
 
-def mark_folder(folder, lib):
-    """Put a coloured Finder tag on a photo folder: green 'Sorted' when every photo is in the
-    library, orange 'Partly sorted' otherwise. The person's own tags are kept."""
+def _put_tag(folder, done):
     import plistlib
+    tags = [t for t in _read_tags(folder) if t.split("\n")[0] not in (TAG_DONE, TAG_PART)]
+    tags.append(f"{TAG_DONE}\n2" if done else f"{TAG_PART}\n7")   # 2 = green, 7 = orange
+    data = plistlib.dumps(tags, fmt=plistlib.FMT_BINARY).hex()
+    subprocess.run(["xattr", "-wx", _TAG_ATTR, data, str(folder)], capture_output=True)
+
+
+def mark_folder(folder, lib):
+    """Put a coloured Finder tag on a photo folder AND on every folder inside it that has photos:
+    green 'Sorted' when every photo in it is in the library, orange 'Partly sorted' otherwise.
+    The person's own tags are kept. -> how many photos of `folder` are not sorted yet."""
+    folder = Path(folder)
     try:
-        left = _count_todo(Path(folder), lib)
-        tags = [t for t in _read_tags(folder) if t.split("\n")[0] not in (TAG_DONE, TAG_PART)]
-        tags.append(f"{TAG_DONE}\n2" if left == 0 else f"{TAG_PART}\n7")   # 2 = green, 7 = orange
-        data = plistlib.dumps(tags, fmt=plistlib.FMT_BINARY).hex()
-        subprocess.run(["xattr", "-wx", _TAG_ATTR, data, str(folder)], capture_output=True)
-        return left
+        done = read_log(Path(lib) / LOG_NAME)
+        todo = {}                                   # folder -> set of (dir, stem) not sorted yet
+        has = set()                                 # folders with photos somewhere inside
+        for p in find_photos([folder], Path(lib)):
+            d = p.parent
+            chain = []
+            while True:
+                chain.append(d)
+                if d == folder or folder not in d.parents:
+                    break
+                d = d.parent
+            has.update(chain)
+            if str(p) not in done:
+                for c in chain:
+                    todo.setdefault(c, set()).add((str(p.parent), p.stem.lower()))
+        for d in sorted(has, key=lambda x: len(x.parts), reverse=True):
+            try:
+                _put_tag(d, not todo.get(d))
+            except Exception as e:
+                print(f"Could not tag {d}: {e}")
+        if folder not in has:
+            _put_tag(folder, True)
+        return len(todo.get(folder, ()))
     except Exception as e:
         print(f"Could not tag {folder}: {e}")
         return None
