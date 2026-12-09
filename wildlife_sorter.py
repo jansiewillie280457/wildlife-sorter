@@ -2688,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "18"
+VIEWER_VERSION = "19"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2976,7 +2976,8 @@ class PhotoLibrary:
             self._counting = False
 
     def categories(self):
-        """Willie's own categories (folders under _No animal) + the ones that have photos."""
+        """Willie's own categories (folders under _No animal), by name, so 'Grandchildren' and
+        'Grandchildren - Anna', 'Grandchildren - Ben' sit together."""
         cats = list(DEFAULT_CATEGORIES)
         try:
             for ln in (self.lib / CATEGORIES_FILE).read_text(encoding="utf-8").splitlines():
@@ -2984,7 +2985,7 @@ class PhotoLibrary:
                     cats.append(ln.strip())
         except OSError:
             pass
-        return cats
+        return sorted(cats, key=lambda c: (c != "People", c.lower()))
 
     def add_category(self, name):
         name = safe_name(name.strip())[:60]
@@ -3862,13 +3863,14 @@ async function runSearch(offset){
 function openView(i){VI=i;drawView()}
 /* ---------------- tick many photos, move them in one go */
 function catSelect(fn){   /* a drop-down with Willie's own categories */
-  return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="new">+ New category…</option></select>`;
+  return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="newgc">+ Add a grandchild's name…</option><option value="new">+ New category…</option></select>`;
 }
-async function catTarget(v){   /* 'new' -> ask a name; -> 'other:<name>' or null */
-  if(v!=='new') return v;
-  const n=prompt('Name of the new category (for example: Grandchildren, Namakwa Flowers):'); if(!n||!n.trim()) return null;
-  const r=await post('/api/addcategory',{name:n.trim()}); if(!r.ok){alert(r.message);return null}
-  if(!CATS.includes(r.name)) CATS.push(r.name); SPECIES=null;
+async function catTarget(v){   /* 'new' / 'newgc' -> ask a name; -> 'other:<name>' or null */
+  if(v!=='new'&&v!=='newgc') return v;
+  let n=prompt(v==='newgc'?"The grandchild's name (for example: Anna):":'Name of the new category (for example: Family, Namakwa Flowers):'); if(!n||!n.trim()) return null;
+  n=n.trim(); if(v==='newgc') n='Grandchildren - '+n.charAt(0).toUpperCase()+n.slice(1);
+  const r=await post('/api/addcategory',{name:n}); if(!r.ok){alert(r.message);return null}
+  try{CATS=await get('/api/categories')}catch(e){if(!CATS.includes(r.name)) CATS.push(r.name)} SPECIES=null;
   return 'other:'+r.name;
 }
 function catOf(v){const c=CATS.find(c=>c.toLowerCase()===v.trim().toLowerCase()); return c?'other:'+c:null}
@@ -3975,7 +3977,7 @@ function drawSpeciesTable(){
     <div class="stat" style="cursor:pointer" onclick="GROUP='Mammals';drawSpeciesTable()"><b>${count('Mammals')}</b>mammal species</div>
     <div class="stat"><b>${SPECIES.photos.toLocaleString()}</b>sorted photos</div>
     <div class="stat noprint" style="cursor:pointer" onclick="show('check')"><b>${SPECIES.check.toLocaleString()}</b>to check</div></div>
-   ${Object.keys(SPECIES.others||{}).length?`<div class="sortbar noprint">My categories &amp; other photos: ${Object.entries(SPECIES.others).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="chip" onclick="findOther('${esc(k).replace(/'/g,"\\'")}')">${esc(k)} (${n.toLocaleString()})</span>`).join('')}<span class="chip" onclick="newCatChip()">+ New category</span></div>`:''}
+   ${Object.keys(SPECIES.others||{}).length?`<div class="sortbar noprint">My categories &amp; other photos: ${Object.entries(SPECIES.others).sort((a,b)=>{const ia=CATS.indexOf(a[0]),ib=CATS.indexOf(b[0]);return (ia<0)-(ib<0)||(ia>=0?ia-ib:b[1]-a[1])}).map(([k,n])=>`<span class="chip" onclick="findOther('${esc(k).replace(/'/g,"\\'")}')">${esc(k)} (${n.toLocaleString()})</span>`).join('')}<span class="chip" onclick="newCatChip()">+ New category</span></div>`:''}
    <div class="groupchips noprint"><span class="chip ${GROUP?'':'on'}" onclick="GROUP='';drawSpeciesTable()">All (${count('')})</span>${groups.map(g=>`<span class="chip ${g===GROUP?'on':''}" onclick="GROUP='${esc(g)}';drawSpeciesTable()">${esc(g)} (${count(g)})</span>`).join('')}
      <button class="btn" style="margin-left:auto" onclick="window.print()">Print this list</button></div>
    <div class="sortbar noprint">Sort: ${[['en','A–Z English'],['af','A–Z Afrikaans'],['n','Most photos'],['first','First year']].map(([k,t])=>`<span class="chip ${SORT===k?'on':''}" onclick="setSort('${k}')">${t}</span>`).join('')}</div>
@@ -4435,7 +4437,9 @@ def _export_plan(lib):
     for c in dict.fromkeys(cats):
         d = lib / "_No animal" / safe_name(c)
         if d.is_dir():
-            plan.append((d, Path(safe_name(c))))
+            head, _, name = safe_name(c).partition(" - ")
+            # 'Grandchildren - Anna' -> Grandchildren/Anna (the general Grandchildren photos sit beside them)
+            plan.append((d, Path(head) / name if name and head in cats else Path(safe_name(c))))
     return plan
 
 
