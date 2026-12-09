@@ -2688,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "20"
+VIEWER_VERSION = "21"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3941,7 +3941,9 @@ function openView(i){VI=i;drawView()}
 function catSelect(fn){   /* a drop-down with Willie's own categories */
   return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="newgc">+ Add a name under ${esc(gcBase())}…</option><option value="new">+ New category…</option></select>`;
 }
-function gcBase(){   /* 'Grandchildren', or what Willie renamed it to (the one with names under it) */
+function gcBase(){   /* the category to put a name under: the one being looked at (Kleinkinders), else
+                       'Grandchildren' or what Willie renamed it to */
+  if(TAB==='find'&&LASTSUB&&CATS.includes(LASTSUB)) return LASTSUB.split(' - ')[0];
   if(CATS.includes('Grandchildren')) return 'Grandchildren';
   const h=CATS.find(c=>!c.includes(' - ')&&CATS.some(d=>d.startsWith(c+' - ')));
   return h||'Grandchildren';
