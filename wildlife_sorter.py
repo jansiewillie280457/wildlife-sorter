@@ -2609,7 +2609,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "10"
+VIEWER_VERSION = "11"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3329,6 +3329,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .tile:hover{border-color:var(--accent)}
 .tile img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;background:#ddd6c6}
 .tile{position:relative}
+.gridhead{grid-column:1/-1;margin:14px 0 0;font-size:17px;color:var(--soft);font-weight:600}
 .tick{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:7px;background:rgba(255,255,255,.85);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;cursor:pointer}
 .tile.ticked{outline:4px solid #5d7a2e;outline-offset:-4px}
 .tile.ticked .tick{background:#5d7a2e;border-color:#5d7a2e}
@@ -3379,7 +3380,7 @@ td.sci{font-style:italic;color:var(--soft)}
 <header>
   <h1>Wildlife Library</h1>
   <nav>
-    <button id="t-check" onclick="show('check')">Check me</button>
+    <button id="t-check" onclick="CHECKMODE='grid';show('check')">Check me</button>
     <button id="t-find" onclick="show('find')">Find photos</button>
     <button id="t-species" onclick="show('species')">Species list</button>
   </nav>
@@ -3453,13 +3454,30 @@ async function start(){
 }
 function show(t){
   TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
-  if(t!=='find'&&typeof TICKED!=='undefined'&&TICKED.size){TICKED.clear();drawTickbar()}
+  if(typeof TICKED!=='undefined'&&TICKED.size){TICKED.clear();drawTickbar()}
+  if(t==='check'&&TAB_BEFORE!=='check') CHECKMODE='grid';
+  TAB_BEFORE=t;
   $('#t-check').textContent=`Check me (${CHECK.length})`;
   if(t==='check') drawCheck(); else if(t==='find') drawFind(); else drawSpecies();
 }
 /* ---------------- check me */
+let CHECKMODE='grid', TAB_BEFORE='';     /* 'grid': all Check me photos small, with tick boxes; 'one': one photo large */
+function drawCheckGrid(){
+  let last=null;
+  const tiles=CHECK.map((p,i)=>{
+    const g=p.guesses&&p.guesses[0]; const name=g?both(g.en,g.af):both(p.en,p.af);
+    const head=(g&&g.en)!==last?`<h3 class="gridhead">AI's best guess: ${name}</h3>`:''; last=g&&g.en;
+    return head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="CI=${i};CHECKMODE='one';drawCheck()"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${name}${g&&g.pct?' <span class="muted">'+g.pct+'</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`}).join('');
+  $('#main').innerHTML=`<p class="big">${CHECK.length.toLocaleString()} photos to check</p>
+   <p class="muted small">Tick the photos of the same animal (click the square; hold Shift to tick a whole row), then type the animal in the bar at the bottom. Click a photo to see it large. <a href="#" onclick="tickAll();return false">Tick all</a></p>
+   <div class="row" style="margin-bottom:12px"><button class="btn" onclick="recheck()">Let the AI look again at all ${CHECK.length} Check me photos</button>
+     <button class="btn warn" onclick="delAllCheck()">Delete all ${CHECK.length} Check me photos that are left</button></div>
+   <div class="grid">${tiles}</div>`;
+  drawTickbar();
+}
 function drawCheck(){
   if(!CHECK.length){$('#main').innerHTML='<div class="loading"><h2>Nothing to check</h2><p class="muted big">All the "Check me" photos have been sorted out.</p></div>';return}
+  if(CHECKMODE==='grid'){drawCheckGrid();return}
   if(CI>=CHECK.length) CI=0;
   const p=CHECK[CI];
   const g=p.guesses.map((x,i)=>`<button class="guess" onclick="moveCheck('${esc(x.en).replace(/'/g,"\\'")}')"><span class="key">${i+1}</span><span>${both(x.en,x.af)}</span><span class="pct">${x.pct}</span></button>`).join('');
@@ -3474,7 +3492,7 @@ function drawCheck(){
      <div class="row"><input type="text" id="other" list="animals" placeholder="e.g. Luiperd" onkeydown="if(event.key==='Enter')moveOther()"><button class="btn main" onclick="moveOther()">Put it there</button></div>
      <hr>
      <div class="row"><button class="btn" onclick="moveCheck('people')">People</button><button class="btn" onclick="moveCheck('noanimal')">No animal in this photo</button></div>
-     <div class="row"><button class="btn" onclick="setQCheck()" title="See all Check me photos at once and tick several">See all as small photos (tick many)</button></div>
+     <div class="row"><button class="btn main" onclick="CHECKMODE='grid';drawCheck()">&larr; All Check me photos (tick many)</button></div>
      <div class="row"><button class="btn" onclick="CI++;drawCheck()">Skip for now  &rarr;</button>
        <button class="btn" onclick="CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()">&larr; Back</button></div>
      <div class="row"><button class="btn warn" onclick="delCheck()">Delete this copy</button></div>
@@ -3560,16 +3578,17 @@ async function runSearch(offset){
 function openView(i){VI=i;drawView()}
 /* ---------------- tick many photos, move them in one go */
 let TICKED=new Set(), LASTTICK=null;
+const TL=()=>TAB==='check'?CHECK:RESULTS;   /* the photos shown with tick boxes */
 function tick(ev,i){
   ev.stopPropagation();
-  const id=RESULTS[i].id, on=!TICKED.has(id);
-  if(ev.shiftKey&&LASTTICK!==null){const a=Math.min(LASTTICK,i),b=Math.max(LASTTICK,i);for(let k=a;k<=b;k++){on?TICKED.add(RESULTS[k].id):TICKED.delete(RESULTS[k].id);paintTile(k)}}
+  const L=TL(), id=L[i].id, on=!TICKED.has(id);
+  if(ev.shiftKey&&LASTTICK!==null){const a=Math.min(LASTTICK,i),b=Math.max(LASTTICK,i);for(let k=a;k<=b;k++){on?TICKED.add(L[k].id):TICKED.delete(L[k].id);paintTile(k)}}
   else{on?TICKED.add(id):TICKED.delete(id);paintTile(i)}
   LASTTICK=i; drawTickbar();
 }
-function paintTile(i){const t=$('#tile'+i); if(!t)return; const on=TICKED.has(RESULTS[i].id); t.classList.toggle('ticked',on); t.querySelector('.tick').innerHTML=on?'&#10003;':''}
-function tickAll(){RESULTS.forEach((p,i)=>{TICKED.add(p.id);paintTile(i)});drawTickbar()}
-function untickAll(){TICKED.clear();RESULTS.forEach((p,i)=>paintTile(i));drawTickbar()}
+function paintTile(i){const t=$('#tile'+i); if(!t)return; const on=TICKED.has(TL()[i].id); t.classList.toggle('ticked',on); t.querySelector('.tick').innerHTML=on?'&#10003;':''}
+function tickAll(){TL().forEach((p,i)=>{TICKED.add(p.id);paintTile(i)});drawTickbar()}
+function untickAll(){TICKED.clear();TL().forEach((p,i)=>paintTile(i));drawTickbar()}
 function drawTickbar(){
   let bar=$('#tickbar');
   if(!TICKED.size){if(bar)bar.remove();document.body.classList.remove('ticking');return}
@@ -3596,7 +3615,7 @@ async function moveTicked(target){
   toast(target==='trash'?`${r.done} photos put in the Trash`:`${r.done} photos moved to ${name.replace(/<[^>]+>/g,'')}`+(r.failed?` (${r.failed} could not)`:''));
   TICKED.clear(); drawTickbar();
   try{CHECK=await get('/api/check'); $('#t-check').textContent=`Check me (${CHECK.length})`}catch(e){}
-  SPECIES=null; runSearch(0);
+  SPECIES=null; if(TAB==='check') drawCheck(); else runSearch(0);
 }
 function closeView(){VI=-1;$('#view').classList.remove('show')}
 function drawView(){
@@ -3680,7 +3699,7 @@ document.addEventListener('keydown',e=>{
     if(e.key==='ArrowLeft'){VI=Math.max(0,VI-1);drawView()}
     return;
   }
-  if(TAB==='check'&&CHECK.length){
+  if(TAB==='check'&&CHECK.length&&CHECKMODE==='one'){
     const p=CHECK[CI];
     if(['1','2','3'].includes(e.key)&&p.guesses[+e.key-1]) moveCheck(p.guesses[+e.key-1].en);
     if(e.key==='ArrowRight'){CI++;drawCheck()}
