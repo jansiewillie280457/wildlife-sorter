@@ -2633,7 +2633,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "13"
+VIEWER_VERSION = "14"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3202,9 +3202,24 @@ def viewer_main():
                     self._send(photos.check_list())
                 elif u.path == "/api/recheck_status":
                     try:
-                        self._send(json.loads((HERE / RECHECK_STATUS).read_text()))
+                        st = json.loads((HERE / RECHECK_STATUS).read_text())
                     except Exception:
-                        self._send({"state": "none"})
+                        st = {"state": "none"}
+                    if st.get("state") not in ("done", "none") and not _lock_held("_recheck.lock") \
+                            and time.time() - (HERE / RECHECK_STATUS).stat().st_mtime > 20:
+                        # nothing is running any more (stopped, or the Mac restarted): do not wait forever
+                        st = {"state": "done", "summary": "The AI is not looking again any more (it was "
+                              "stopped). Nothing is lost: photos it already moved stay moved, the rest "
+                              "are still in Check me."}
+                        try:
+                            (HERE / RECHECK_STATUS).write_text(json.dumps(st))
+                        except OSError:
+                            pass
+                        try:
+                            (HERE / RECHECK_STOP).unlink()
+                        except OSError:
+                            pass
+                    self._send(st)
                 elif u.path == "/api/search":
                     self._send(photos.search(q.get("q", ""), q.get("species", ""), int(q.get("offset", 0)),
                                              sub=q.get("sub", "")))
@@ -3278,6 +3293,12 @@ def viewer_main():
                     try:
                         (HERE / RECHECK_STOP).write_text("stop")
                         self._send({"ok": True})
+
+                        def make_sure():          # an older run does not know the Stop button: end it
+                            time.sleep(60)
+                            if _lock_held("_recheck.lock") and (HERE / RECHECK_STOP).exists():
+                                subprocess.run(["pkill", "-TERM", "-f", "wildlife_sorter[.]py --recheck"])
+                        threading.Thread(target=make_sure, daemon=True).start()
                     except OSError as ex:
                         self._send({"ok": False, "message": str(ex)})
                 elif path == "/api/refresh":
