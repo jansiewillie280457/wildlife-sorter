@@ -3163,18 +3163,56 @@ class PhotoLibrary:
             files = [f for f in [e["path"]] + e["companions"] if f.exists()]
             files += [f.with_suffix(".xmp") for f in files
                       if f.suffix.lower() in RAW_EXTS and f.with_suffix(".xmp").exists()]
-            items = ", ".join('POSIX file "' + str(f).replace("\\", "\\\\").replace('"', '\\"') + '"'
-                              for f in files)
-            r = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete {{{items}}}'],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                return False, "Could not move it to the Trash: " + r.stderr.strip()[:200]
+            ok, err = _to_trash(files)
+            if not ok:
+                return False, "Could not move it to the Trash: " + err
             for f in files:
                 if f.suffix.lower() != ".xmp":
                     add_correction(self.lib, f, "", None, "deleted")
             self._remove_empty(e["path"].parent)
             e["gone"] = True
             return True, "Moved to the Trash (your original photo is still safe)."
+
+
+def _to_trash(files):
+    """Put files in the Trash. Finder does it best (Put Back works), but macOS can refuse that
+    ('Not authorised to send Apple events to Finder'): then move them to the Trash ourselves.
+    -> (ok, message)"""
+    files = [Path(f) for f in files]
+    if not files:
+        return True, ""
+    items = ", ".join('POSIX file "' + str(f).replace("\\", "\\\\").replace('"', '\\"') + '"' for f in files)
+    try:
+        r = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete {{{items}}}'],
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode == 0:
+            return True, ""
+        finder_error = r.stderr.strip()[:200]
+    except Exception as e:
+        finder_error = str(e)[:200]
+    try:
+        for f in files:
+            if not f.exists():
+                continue
+            parts = f.resolve().parts
+            trash = None
+            if len(parts) > 2 and parts[1] == "Volumes":
+                trash = Path("/", "Volumes", parts[2], ".Trashes", str(os.getuid()))
+                try:
+                    trash.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    trash = None
+            if trash is None:
+                trash = Path.home() / ".Trash"
+            dest = trash / f.name
+            n = 2
+            while dest.exists():
+                dest = trash / f"{f.stem} {n}{f.suffix}"
+                n += 1
+            shutil.move(str(f), str(dest))
+        return True, ""
+    except Exception as e:
+        return False, f"{e} ({finder_error})"
 
 
 def _delete_all_check(self):
@@ -3200,13 +3238,9 @@ def _delete_all_check(self):
                 files += fs
             if not files:
                 continue
-            names = ", ".join('POSIX file "' + str(f).replace("\\", "\\\\").replace('"', '\\"') + '"'
-                              for f in files)
-            r = subprocess.run(["osascript", "-e", f'tell application "Finder" to delete {{{names}}}'],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                return False, (f"{done} photos went to the Trash, then it stopped: "
-                               + r.stderr.strip()[:200])
+            ok, err = _to_trash(files)
+            if not ok:
+                return False, f"{done} photos went to the Trash, then it stopped: " + err
             for e in chunk:
                 for f in [e["path"]] + e["companions"]:
                     add_correction(self.lib, f, "", None, "deleted")
