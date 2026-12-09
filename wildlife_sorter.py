@@ -759,6 +759,17 @@ def read_log(log_path):
     return done
 
 
+def _top_folder(src):
+    """/Volumes/PHOTOGRAFIE/2016 KGALAGADI-KRUGER/WILLIE/x.jpg -> /Volumes/PHOTOGRAFIE/2016 KGALAGADI-KRUGER
+    (on the Mac's own disc: the folder the photo is in)."""
+    parts = src.split("/")
+    if len(parts) > 4 and parts[1] == "Volumes":
+        return "/".join(parts[:4])
+    if len(parts) > 5:
+        return "/".join(parts[:5])
+    return str(Path(src).parent) if src else ""
+
+
 def plain(s):
     """lower case, no accents: 'Spookvoël' -> 'spookvoel'"""
     s = unicodedata.normalize("NFKD", str(s).lower())
@@ -2659,7 +2670,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "14"
+VIEWER_VERSION = "15"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2882,6 +2893,69 @@ class PhotoLibrary:
                                  pct=(f"{float(c) * 100:.0f}%" if c else "")) for g, c in guesses]
             out.append(j)
         return out
+
+    def years_list(self):
+        """Per top folder on the photo disc (2016, 2017, '2016 KGALAGADI-KRUGER'...): how many photos
+        are in the library, and - counted in the background - how many are not sorted yet."""
+        rows = {}
+        log = self.lib / LOG_NAME
+        if log.exists():
+            with open(log, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    src = r.get("source") or ""
+                    top = _top_folder(src)
+                    if not top:
+                        continue
+                    x = rows.setdefault(top, {"folder": top, "name": Path(top).name, "animals": 0,
+                                              "noanimal": 0, "check": 0, "deleted": 0, "unreadable": 0})
+                    st = r.get("status") or ""
+                    if st in ("sorted", "checked") and r.get("group") != "_No animal":
+                        x["animals"] += 1
+                    elif st in ("no animal",) or (st == "checked" and r.get("group") == "_No animal"):
+                        x["noanimal"] += 1
+                    elif st == "check":
+                        x["check"] += 1
+                    elif st == "deleted":
+                        x["deleted"] += 1
+                    elif st == "unreadable":
+                        x["unreadable"] += 1
+        # Check me: count what is really in the Check me folder (the list does not always say so)
+        for x in rows.values():
+            x["animals"] += x["check"]
+            x["check"] = 0
+        with self.lock:
+            for e in self.entries:
+                if e["kind"] == "check" and not e.get("gone"):
+                    top = _top_folder((e.get("log") or {}).get("source") or "")
+                    if top in rows:
+                        rows[top]["check"] += 1
+                        if rows[top]["animals"]:
+                            rows[top]["animals"] -= 1
+        out = sorted(rows.values(), key=lambda x: x["name"])
+        with self.lock:
+            counted = dict(getattr(self, "_todo_counts", {}))
+        for x in out:
+            x["todo"] = counted.get(x["folder"])           # None = still counting / disc not there
+            x["there"] = Path(x["folder"]).is_dir()
+            x["count"] = x["folder"].startswith("/Volumes/")  # only photo discs are counted
+        if not getattr(self, "_counting", False) and time.time() - getattr(self, "_counted_at", 0) > 300:
+            self._counting = True
+            self._counted_at = time.time()
+            threading.Thread(target=self._count_years, args=([x["folder"] for x in out],),
+                             daemon=True).start()
+        return {"years": out}
+
+    def _count_years(self, folders):
+        try:
+            for fo in folders:
+                if fo.startswith("/Volumes/") and Path(fo).is_dir():
+                    n = _count_todo(Path(fo), self.lib)
+                    with self.lock:
+                        if not hasattr(self, "_todo_counts"):
+                            self._todo_counts = {}
+                        self._todo_counts[fo] = n
+        finally:
+            self._counting = False
 
     def species_list(self):
         stats = {}
@@ -3222,6 +3296,8 @@ def viewer_main():
                                 "drive": _drive_of(photos.lib) or "this Mac"})
                 elif u.path == "/api/labels":
                     self._send(photos.all_labels())
+                elif u.path == "/api/years":
+                    self._send(photos.years_list())
                 elif u.path == "/api/species":
                     self._send(photos.species_list())
                 elif u.path == "/api/check":
@@ -3473,6 +3549,7 @@ td.sci{font-style:italic;color:var(--soft)}
     <button id="t-check" onclick="CHECKMODE='grid';show('check')">Check me</button>
     <button id="t-find" onclick="show('find')">Find photos</button>
     <button id="t-species" onclick="show('species')">Species list</button>
+    <button id="t-years" onclick="show('years')">Years</button>
   </nav>
   <div class="right">
     <span id="place" class="place"></span>
@@ -3545,12 +3622,32 @@ async function start(){
   if(['starting','reading','loading','learning','testing','looking','moving'].includes(rs.state)){show('check');watchRecheck();}
 }
 function show(t){
-  TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
+  TAB=t; ['check','find','species','years'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
   if(typeof TICKED!=='undefined'&&TICKED.size){TICKED.clear();drawTickbar()}
   if(t==='check'&&TAB_BEFORE!=='check') CHECKMODE='grid';
   TAB_BEFORE=t;
   $('#t-check').textContent=`Check me (${CHECK.length})`;
-  if(t==='check') drawCheck(); else if(t==='find') drawFind(); else drawSpecies();
+  if(t==='check') drawCheck(); else if(t==='find') drawFind(); else if(t==='years') drawYears(); else drawSpecies();
+}
+/* ---------------- years: which folders on the disc are sorted */
+async function drawYears(){
+  const r=await get('/api/years'); if(TAB!=='years') return;
+  const Y=r.years, fmt=n=>n?n.toLocaleString():'–';
+  const counting=Y.some(y=>y.count&&y.there&&y.todo==null);
+  const tot=k=>Y.reduce((a,y)=>a+(y[k]||0),0);
+  $('#main').innerHTML=`<div class="stats">
+     <div class="stat"><b>${Y.length}</b>folders sorted from</div>
+     <div class="stat"><b>${Y.filter(y=>y.todo===0).length}</b>completely sorted ✓</div>
+     <div class="stat"><b>${fmt(tot('animals'))}</b>animal photos</div>
+     <div class="stat"><b>${counting?'…':fmt(Y.reduce((a,y)=>a+(y.todo||0),0))}</b>still to sort</div></div>
+   ${counting?'<p class="muted">Counting the photos on your disc that are not sorted yet… (this page updates by itself)</p>':''}
+   <table><thead><tr><th>Folder on your disc</th><th style="text-align:right">Animals</th><th style="text-align:right">No animal</th><th style="text-align:right">Check me</th><th style="text-align:right">Deleted</th><th style="text-align:right">Still to sort</th><th></th></tr></thead>
+   <tbody>${Y.map(y=>`<tr style="cursor:default"><td><b>${esc(y.name)}</b><br><span class="muted small">${esc(y.folder)}</span></td>
+     <td class="n">${fmt(y.animals)}</td><td class="n">${fmt(y.noanimal)}</td><td class="n">${fmt(y.check)}</td><td class="n">${fmt(y.deleted)}</td>
+     <td class="n">${!y.count?'<span class="muted">–</span>':!y.there?'<span class="muted">disc not connected</span>':y.todo==null?'<span class="muted">counting…</span>':y.todo===0?'0':'<b style="color:var(--warn)">'+y.todo.toLocaleString()+'</b>'}</td>
+     <td style="font-size:20px">${y.todo===0?'<span style="color:var(--accent)">✓</span>':''}</td></tr>`).join('')}</tbody></table>
+   <p class="muted small">A folder with photos still to sort: drag it onto Wildlife Sorter and choose Carry on - it only sorts the ones that are missing.</p>`;
+  if(counting) setTimeout(()=>{if(TAB==='years') drawYears()},4000);
 }
 /* ---------------- check me */
 let CHECKMODE='grid', TAB_BEFORE='';     /* 'grid': all Check me photos small, with tick boxes; 'one': one photo large */
