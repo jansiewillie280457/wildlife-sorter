@@ -587,6 +587,8 @@ def decide(detections):
     v = max([d[1] for d in detections if d[0] == "vehicle"] or [0.0])
     if p >= 0.3 and p >= a:
         return "People", []
+    if v >= 0.4 and v >= a:
+        return "Vehicles", []          # a Land Rover is not an aardvark
     if animals:
         return "animal", animals[:3]
     if v >= 0.4:
