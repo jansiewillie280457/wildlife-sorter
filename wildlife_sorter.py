@@ -2433,6 +2433,7 @@ def learn_my_photos(photos, clf, detector, say=None, stop_after=None):
 
 
 # ----------------------------------------------------------------------------- Check me: look again
+_PICTURE_SLOTS = threading.BoundedSemaphore(2)
 RECHECK_STATUS = "_recheck_status.json"
 RECHECK_STOP = "_recheck_stop"     # made by the Stop button: the run stops at the next photo
 
@@ -2632,7 +2633,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "12"
+VIEWER_VERSION = "13"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2917,11 +2918,24 @@ class PhotoLibrary:
         cache = HERE / "cache" / "thumbs" / f"{key}.jpg"
         if cache.exists():
             return cache.read_bytes(), "image/jpeg"
-        im = load_image(p)
-        im.thumbnail((px, px))
-        buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=82)
-        data = buf.getvalue()
+        with _PICTURE_SLOTS:                 # at most 2 at a time: many at once froze the Mac
+            if cache.exists():
+                return cache.read_bytes(), "image/jpeg"
+            im = None
+            if p.suffix.lower() in {".jpg", ".jpeg"}:
+                try:                         # JPEG: decode at a small size straight away (fast)
+                    from PIL import Image, ImageOps
+                    im = Image.open(p)
+                    im.draft("RGB", (px, px))
+                    im = ImageOps.exif_transpose(im).convert("RGB")
+                except Exception:
+                    im = None
+            if im is None:
+                im = load_image(p)
+            im.thumbnail((px, px))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=82)
+            data = buf.getvalue()
         if size == "thumb":
             try:
                 cache.parent.mkdir(parents=True, exist_ok=True)
@@ -3493,17 +3507,19 @@ function show(t){
 }
 /* ---------------- check me */
 let CHECKMODE='grid', TAB_BEFORE='';     /* 'grid': all Check me photos small, with tick boxes; 'one': one photo large */
+let CHECKSHOW=120;
 function drawCheckGrid(){
   let last=null;
-  const tiles=CHECK.map((p,i)=>{
+  const tiles=CHECK.slice(0,CHECKSHOW).map((p,i)=>{
     const g=p.guesses&&p.guesses[0]; const name=g?both(g.en,g.af):both(p.en,p.af);
     const head=(g&&g.en)!==last?`<h3 class="gridhead">AI's best guess: ${name}</h3>`:''; last=g&&g.en;
     return head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="CI=${i};CHECKMODE='one';drawCheck()"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${name}${g&&g.pct?' <span class="muted">'+g.pct+'</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`}).join('');
   $('#main').innerHTML=`<p class="big">${CHECK.length.toLocaleString()} photos to check</p>
-   <p class="muted small">Tick the photos of the same animal (click the square; hold Shift to tick a whole row), then type the animal in the bar at the bottom. Click a photo to see it large. <a href="#" onclick="tickAll();return false">Tick all</a></p>
+   <p class="muted small">Tick the photos of the same animal (click the square; hold Shift to tick a whole row), then type the animal in the bar at the bottom. Click a photo to see it large. <a href="#" onclick="tickAll();return false">Tick all shown</a></p>
    <div class="row" style="margin-bottom:12px"><button class="btn" onclick="recheck()">Let the AI look again at all ${CHECK.length} Check me photos</button>
      <button class="btn warn" onclick="delAllCheck()">Delete all ${CHECK.length} Check me photos that are left</button></div>
-   <div class="grid">${tiles}</div>`;
+   <div class="grid">${tiles}</div>
+   ${CHECK.length>CHECKSHOW?`<p style="text-align:center"><button class="btn" onclick="CHECKSHOW+=120;drawCheckGrid()">Show more (${Math.min(CHECKSHOW,CHECK.length)} of ${CHECK.length.toLocaleString()} shown)</button></p>`:''}`;
   drawTickbar();
 }
 function drawCheck(){
@@ -3618,7 +3634,7 @@ function tick(ev,i){
   LASTTICK=i; drawTickbar();
 }
 function paintTile(i){const t=$('#tile'+i); if(!t)return; const on=TICKED.has(TL()[i].id); t.classList.toggle('ticked',on); t.querySelector('.tick').innerHTML=on?'&#10003;':''}
-function tickAll(){TL().forEach((p,i)=>{TICKED.add(p.id);paintTile(i)});drawTickbar()}
+function tickAll(){TL().forEach((p,i)=>{if($('#tile'+i)){TICKED.add(p.id);paintTile(i)}});drawTickbar()}
 function untickAll(){TICKED.clear();TL().forEach((p,i)=>paintTile(i));drawTickbar()}
 function drawTickbar(){
   let bar=$('#tickbar');
