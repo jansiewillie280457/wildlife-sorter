@@ -2393,6 +2393,8 @@ def learn_my_photos(photos, clf, detector, say=None, stop_after=None):
             todo.append((e, rel, size))
     animal_idx = [i for i, l in enumerate(clf.labels) if l.is_animal]
     for n, (e, rel, size) in enumerate(todo, 1):
+        if _stop_asked():
+            break                             # what is learnt so far is kept
         if say:
             say(state="learning", done=n, total=len(todo))
         try:
@@ -2432,6 +2434,11 @@ def learn_my_photos(photos, clf, detector, say=None, stop_after=None):
 
 # ----------------------------------------------------------------------------- Check me: look again
 RECHECK_STATUS = "_recheck_status.json"
+RECHECK_STOP = "_recheck_stop"     # made by the Stop button: the run stops at the next photo
+
+
+def _stop_asked():
+    return (HERE / RECHECK_STOP).exists()
 
 
 def recheck_check_me(lib=None, region="all", threshold=0.50):
@@ -2479,6 +2486,8 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
     seen = []                       # (entry, all-label probabilities, megadetector kind)
     fingerprints = {}               # entry id -> fingerprint (compared with my photos)
     for n, e in enumerate(items, 1):
+        if _stop_asked():
+            break
         try:
             im = load_image(e["path"])
             kind, boxes = decide(detector.detect(im)) if detector else ("animal", [])
@@ -2517,6 +2526,8 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
     handled = 0
     say(state="moving", done=0, total=len(seen))
     for burst in bursts:
+        if _stop_asked():
+            break
         handled += len(burst)
         say(state="moving", done=handled, total=len(seen), moved=moved_animal + moved_none)
         animal_p = []
@@ -2573,7 +2584,15 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
                 else:
                     stayed += 1
     top = sorted(kinds_moved.items(), key=lambda kv: -kv[1])[:8]
-    summary = (f"The AI looked again at {total} Check me photos.\n"
+    stopped = _stop_asked()
+    if stopped:
+        stayed = total - moved_animal - moved_none
+    try:
+        (HERE / RECHECK_STOP).unlink()
+    except OSError:
+        pass
+    summary = (("Stopped, as you asked. Nothing is lost - the rest stay in Check me.\n\n" if stopped else "")
+               + f"The AI looked again at {len(seen) if stopped else total} Check me photos.\n"
                f"{moved_animal} went into their animal folder"
                + (" (" + ", ".join(f"{k} {v}" for k, v in top) + ")" if top else "") + ".\n"
                f"{moved_none} had no animal (bridge, rocks, landscape...) and went to No animal.\n"
@@ -2588,6 +2607,10 @@ def recheck_check_me(lib=None, region="all", threshold=0.50):
 
 
 def start_recheck_in_background():
+    try:
+        (HERE / RECHECK_STOP).unlink()
+    except OSError:
+        pass
     try:
         import fcntl
         fh = open(HERE / "_recheck.lock", "a")
@@ -2609,7 +2632,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "11"
+VIEWER_VERSION = "12"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3237,6 +3260,12 @@ def viewer_main():
                     self._send({"ok": True})
                 elif path == "/api/recheck":
                     self._send({"ok": start_recheck_in_background()})
+                elif path == "/api/recheck_stop":
+                    try:
+                        (HERE / RECHECK_STOP).write_text("stop")
+                        self._send({"ok": True})
+                    except OSError as ex:
+                        self._send({"ok": False, "message": str(ex)})
                 elif path == "/api/refresh":
                     threading.Thread(target=photos.scan, daemon=True).start()
                     self._send({"ok": True})
@@ -3415,6 +3444,7 @@ async function watchRecheck(){
   while(true){
     const s=await get('/api/recheck_status');
     if(s.state==='done'){
+      STOPPING=false;
       $('#main').innerHTML=`<div class="loading"><h2>Finished looking again</h2><p class="big" style="white-space:pre-line">${esc(s.summary||'')}</p><button class="btn main" onclick="refresh()">Show Check me</button></div>`;
       return;
     }
@@ -3424,7 +3454,8 @@ async function watchRecheck(){
         :s.state==='learning'?`First learning from your own sorted photos: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} (only the first time takes long)`
         :s.state==='testing'?'Testing what it learned from your photos...'
         :(s.state==='loading'?'Starting the AI...':'Reading the library...');
-      $('#main').innerHTML=`<div class="loading big">The AI is looking again at the Check me photos<br><span class="muted">${what}</span></div>`;
+      $('#main').innerHTML=`<div class="loading big">The AI is looking again at the Check me photos<br><span class="muted">${what}</span>
+        <p>${STOPPING?'<span class="muted">Stopping after this photo...</span>':'<button class="btn warn" onclick="stopRecheck()">Stop</button>'}</p></div>`;
     }
     await new Promise(r=>setTimeout(r,2000));
   }
@@ -3689,6 +3720,11 @@ async function goHome(){await post('/api/home');document.body.innerHTML='<div cl
 async function changePlace(){
   if(!confirm('Move your sorted photos to another disc?\n\nThis window closes, and Wildlife Sorter asks you where they must go.')) return;
   await post('/api/change_place');document.body.innerHTML='<div class="loading big">Wildlife Sorter is asking where your sorted photos must go.<br><span class="muted">You can close this browser tab.</span></div>';
+}
+let STOPPING=false;
+async function stopRecheck(){
+  if(!confirm('Stop the AI looking again?\n\nNothing is lost: photos already moved stay moved, the rest stay in Check me. What it learnt from your photos so far is kept.')) return;
+  STOPPING=true; await post('/api/recheck_stop');
 }
 async function quit(){await post('/api/quit');document.body.innerHTML='<div class="loading big">The Wildlife Library window is closed. You can close this browser tab.</div>'}
 document.addEventListener('keydown',e=>{
