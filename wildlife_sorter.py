@@ -799,6 +799,8 @@ def nfc(s):
 
 CORRECTIONS_NAME = "_corrections.csv"
 KEYWORD_FIXES = "_keyword_fixes.csv"
+CATEGORIES_FILE = "_my_categories.txt"     # Willie's own groups for photos without wildlife
+DEFAULT_CATEGORIES = ["People", "Grandchildren", "Namakwa Flowers", "Landscape", "Property"]
 CORRECTION_FIELDS = ["old_copy", "new_copy", "group", "species", "scientific_name", "status"]
 
 
@@ -2686,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "15"
+VIEWER_VERSION = "16"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2973,6 +2975,27 @@ class PhotoLibrary:
         finally:
             self._counting = False
 
+    def categories(self):
+        """Willie's own categories (folders under _No animal) + the ones that have photos."""
+        cats = list(DEFAULT_CATEGORIES)
+        try:
+            for ln in (self.lib / CATEGORIES_FILE).read_text(encoding="utf-8").splitlines():
+                if ln.strip() and ln.strip() not in cats:
+                    cats.append(ln.strip())
+        except OSError:
+            pass
+        return cats
+
+    def add_category(self, name):
+        name = safe_name(name.strip())[:60]
+        if not name or name == "Unknown":
+            return False, "Please type a name."
+        if name.lower() in (c.lower() for c in self.categories()):
+            return True, name
+        with open(self.lib / CATEGORIES_FILE, "a", encoding="utf-8") as f:
+            f.write(name + "\n")
+        return True, name
+
     def species_list(self):
         stats = {}
         with self.lock:
@@ -2996,6 +3019,8 @@ class PhotoLibrary:
         for e in self.entries:
             if e["kind"] == "noanimal" and not e.get("gone"):
                 others[e["sub"]] = others.get(e["sub"], 0) + 1
+        for c in self.categories():
+            others.setdefault(c, 0)
         return {"species": rows, "check": n_check, "noanimal": n_none, "others": others,
                 "photos": sum(s["n"] for s in stats.values())}
 
@@ -3126,7 +3151,7 @@ class PhotoLibrary:
                      sub="" if new_label else no_animal_sub, text=None)
             where = f"{new_label.common} - {new_label.afrikaans}" if new_label and new_label.afrikaans \
                 else (new_label.common if new_label else
-                      ("People" if no_animal_sub == "People" else "No animal"))
+                      (no_animal_sub if no_animal_sub != "No animal found" else "No animal"))
             return True, f"Moved to {where}"
 
     def delete(self, i):
@@ -3312,6 +3337,8 @@ def viewer_main():
                                 "drive": _drive_of(photos.lib) or "this Mac"})
                 elif u.path == "/api/labels":
                     self._send(photos.all_labels())
+                elif u.path == "/api/categories":
+                    self._send(photos.categories())
                 elif u.path == "/api/years":
                     self._send(photos.years_list())
                 elif u.path == "/api/species":
@@ -3362,11 +3389,16 @@ def viewer_main():
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 path = urllib.parse.urlparse(self.path).path
                 if path == "/api/move":
-                    if body["target"] == "people":
-                        ok, msg = photos.move(int(body["id"]), "noanimal", no_animal_sub="People")
+                    t = body["target"]
+                    if t == "people" or t.startswith("other:"):
+                        sub = "People" if t == "people" else safe_name(t[6:])
+                        ok, msg = photos.move(int(body["id"]), "noanimal", no_animal_sub=sub)
                     else:
-                        ok, msg = photos.move(int(body["id"]), body["target"])
+                        ok, msg = photos.move(int(body["id"]), t)
                     self._send({"ok": ok, "message": msg})
+                elif path == "/api/addcategory":
+                    ok, res = photos.add_category(body.get("name", ""))
+                    self._send({"ok": ok, "name": res} if ok else {"ok": False, "message": res})
                 elif path == "/api/addanimal":
                     ok, res = photos.add_animal(body.get("group", ""), body.get("en", ""),
                                                 body.get("af", ""), body.get("sci", ""))
@@ -3384,8 +3416,9 @@ def viewer_main():
                         try:
                             if target == "trash":
                                 ok, last = photos.delete(int(i))
-                            elif target == "people":
-                                ok, last = photos.move(int(i), "noanimal", no_animal_sub="People")
+                            elif target == "people" or target.startswith("other:"):
+                                sub = "People" if target == "people" else safe_name(target[6:])
+                                ok, last = photos.move(int(i), "noanimal", no_animal_sub=sub)
                             else:
                                 ok, last = photos.move(int(i), target)
                         except Exception as ex:
@@ -3512,6 +3545,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .tile img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;background:#ddd6c6}
 .tile{position:relative}
 .gridhead{grid-column:1/-1;margin:14px 0 0;font-size:17px;color:var(--soft);font-weight:600}
+.catsel{font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink)}
 .tick{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:7px;background:rgba(255,255,255,.85);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;cursor:pointer}
 .tile.ticked{outline:4px solid #5d7a2e;outline-offset:-4px}
 .tile.ticked .tick{background:#5d7a2e;border-color:#5d7a2e}
@@ -3579,7 +3613,7 @@ td.sci{font-style:italic;color:var(--soft)}
 <div id="toast"></div>
 <datalist id="animals"></datalist>
 <script>
-let LABELS=[], CHECK=[], CI=0, TAB='check', RESULTS=[], VI=-1, SPECIES=null, LASTSUB='', SORT=(()=>{try{return localStorage.getItem('wsSort')||'en'}catch(e){return 'en'}})(), GROUP='';
+let LABELS=[], CATS=[], CHECK=[], CI=0, TAB='check', RESULTS=[], VI=-1, SPECIES=null, LASTSUB='', SORT=(()=>{try{return localStorage.getItem('wsSort')||'en'}catch(e){return 'en'}})(), GROUP='';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const both=(en,af)=>af?`${esc(en)} <span class="af">– ${esc(af)}</span>`:esc(en);
@@ -3630,7 +3664,7 @@ async function waitReady(){
 async function start(){
   await waitReady();
   const st=await get('/api/status'); $('#place').textContent='Kept on: '+st.drive;
-  LABELS=await get('/api/labels');
+  LABELS=await get('/api/labels'); CATS=await get('/api/categories');
   $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('');
   CHECK=await get('/api/check'); CI=0;
   show(CHECK.length?'check':'find');
@@ -3699,6 +3733,7 @@ function drawCheck(){
      <div class="row"><input type="text" id="other" list="animals" placeholder="e.g. Luiperd" onkeydown="if(event.key==='Enter')moveOther()"><button class="btn main" onclick="moveOther()">Put it there</button></div>
      <hr>
      <div class="row"><button class="btn" onclick="moveCheck('people')">People</button><button class="btn" onclick="moveCheck('noanimal')">No animal in this photo</button></div>
+     <div class="row">${catSelect('checkCat')}</div>
      <div class="row"><button class="btn main" onclick="CHECKMODE='grid';drawCheck()">&larr; All Check me photos (tick many)</button></div>
      <div class="row"><button class="btn" onclick="CI++;drawCheck()">Skip for now  &rarr;</button>
        <button class="btn" onclick="CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()">&larr; Back</button></div>
@@ -3711,6 +3746,8 @@ function drawCheck(){
    </div></div>`;
   if(CHECK[CI+1]){const im=new Image(); im.src=`/api/photo/${CHECK[CI+1].id}?size=big`}
 }
+async function checkCat(v){const t=await catTarget(v); if(t) moveCheck(t)}
+async function viewCat(v){const t=await catTarget(v); if(t) fixView(t)}
 async function moveCheck(target){
   const p=CHECK[CI]; const r=await post('/api/move',{id:p.id,target});
   if(!r.ok){alert(r.message);return}
@@ -3719,6 +3756,7 @@ async function moveCheck(target){
 function moveOther(){
   const v=$('#other').value.trim();
   if(!v){toast('Type the name of the animal first');return}
+  const c=catOf(v); if(c) return moveCheck(c);
   const l=labelFromInput(v);
   if(!l){askNew(v,lab=>moveCheck(lab.en));return}
   moveCheck(l.en);
@@ -3771,6 +3809,7 @@ function setQ(q){$('#q').value=q;doSearch();return false}
 function setQCheck(){LASTQ='check me';LASTSP='';LASTSUB='';TICKED.clear();show('find')}
 function doSearch(){LASTQ=$('#q').value.trim();LASTSP='';LASTSUB='';TICKED.clear();drawTickbar();runSearch(0)}
 function findSpecies(en){LASTSP=en;LASTQ='';LASTSUB='';TICKED.clear();drawTickbar();show('find')}
+async function newCatChip(){const t=await catTarget('new'); if(t){SPECIES=null;drawSpecies()}}
 function findOther(sub){LASTSUB=sub;LASTSP='';LASTQ='';TICKED.clear();drawTickbar();show('find')}
 async function runSearch(offset){
   const r=await get(`/api/search?q=${encodeURIComponent(LASTQ)}&species=${encodeURIComponent(LASTSP)}&sub=${encodeURIComponent(LASTSUB)}&offset=${offset}`);
@@ -3784,6 +3823,17 @@ async function runSearch(offset){
 }
 function openView(i){VI=i;drawView()}
 /* ---------------- tick many photos, move them in one go */
+function catSelect(fn){   /* a drop-down with Willie's own categories */
+  return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="new">+ New category…</option></select>`;
+}
+async function catTarget(v){   /* 'new' -> ask a name; -> 'other:<name>' or null */
+  if(v!=='new') return v;
+  const n=prompt('Name of the new category (for example: Grandchildren, Namakwa Flowers):'); if(!n||!n.trim()) return null;
+  const r=await post('/api/addcategory',{name:n.trim()}); if(!r.ok){alert(r.message);return null}
+  if(!CATS.includes(r.name)) CATS.push(r.name); SPECIES=null;
+  return 'other:'+r.name;
+}
+function catOf(v){const c=CATS.find(c=>c.toLowerCase()===v.trim().toLowerCase()); return c?'other:'+c:null}
 let TICKED=new Set(), LASTTICK=null;
 const TL=()=>TAB==='check'?CHECK:RESULTS;   /* the photos shown with tick boxes */
 function tick(ev,i){
@@ -3801,18 +3851,22 @@ function drawTickbar(){
   if(!TICKED.size){if(bar)bar.remove();document.body.classList.remove('ticking');return}
   if(!bar){bar=document.createElement('div');bar.id='tickbar';document.body.appendChild(bar);document.body.classList.add('ticking');
     bar.innerHTML=`<b id="tb-n"></b><span>Move them to:</span>
-     <input type="text" id="tb-to" list="animals" placeholder="type the animal, e.g. Gevlekte Hiëna" onkeydown="if(event.key==='Enter')moveTicked()">
+     <input type="text" id="tb-to" list="animals" placeholder="type the animal or a category" onkeydown="if(event.key==='Enter')moveTicked()">
      <button class="btn" onclick="moveTicked()">Move</button>
      <button class="btn" onclick="moveTicked('people')">People</button>
      <button class="btn" onclick="moveTicked('noanimal')">No animal</button>
+     ${catSelect('tickCat')}
      <button class="btn warn" onclick="moveTicked('trash')">Delete</button>
      <button class="btn plain" onclick="untickAll()">Untick all</button>`}
   $('#tb-n').textContent=`${TICKED.size} photo${TICKED.size===1?'':'s'} ticked.`;
 }
+async function tickCat(v){const t=await catTarget(v); if(t) moveTicked(t)}
 async function moveTicked(target){
   let name;
   if(!target){const v=$('#tb-to').value.trim(); if(!v){toast('Type the name of the animal first');return}
+    const c=catOf(v); if(c) return moveTicked(c);
     const l=labelFromInput(v); if(!l){askNew(v,lab=>moveTicked(lab.en));return} target=l.en; name=both(l.en,l.af)}
+  if(target.startsWith('other:')) name=esc(target.slice(6));
   const n=TICKED.size;
   if(target==='trash'&&!confirm(`Put these ${n} copies in the Trash?\n\nYour original photos are not touched.`))return;
   if(target==='noanimal') name='No animal'; if(target==='people') name='People';
@@ -3838,17 +3892,19 @@ function drawView(){
     <div class="small muted">Wrong animal? Type the right one:</div>
     <div class="row"><input type="text" id="fix" list="animals" placeholder="e.g. Rooikat" onkeydown="if(event.key==='Enter')fixView()"><button class="btn main" onclick="fixView()">Move</button></div>
     <div class="row"><button class="btn" onclick="fixView('people')">People</button><button class="btn" onclick="fixView('noanimal')">No animal in this photo</button></div>
+    <div class="row">${catSelect('viewCat')}</div>
     <div class="row" style="margin-top:22px"><button class="btn warn" onclick="delView()">Delete this copy</button></div>
   </div>`;
 }
 async function fixView(target){
   const p=RESULTS[VI];
   if(!target){const v=$('#fix').value.trim(); if(!v){toast('Type the name of the animal first');return}
+    const c=catOf(v); if(c) return fixView(c);
     const l=labelFromInput(v); if(!l){askNew(v,lab=>fixView(lab.en));return} target=l.en}
   const r=await post('/api/move',{id:p.id,target}); if(!r.ok){alert(r.message);return}
   toast(r.message);
   const l=LABELS.find(x=>x.en===target);
-  if(l){p.en=l.en;p.af=l.af;p.group=l.group;p.kind='sorted'} else {p.en=target==='people'?'People':'No animal found';p.af='';p.group='_No animal';p.kind='noanimal'}
+  if(l){p.en=l.en;p.af=l.af;p.group=l.group;p.kind='sorted'} else {p.en=target==='people'?'People':target.startsWith('other:')?target.slice(6):'No animal found';p.af='';p.group='_No animal';p.kind='noanimal'}
   CHECK=CHECK.filter(c=>c.id!==p.id); $('#t-check').textContent=`Check me (${CHECK.length})`;
   drawView();
 }
@@ -3881,7 +3937,7 @@ function drawSpeciesTable(){
     <div class="stat" style="cursor:pointer" onclick="GROUP='Mammals';drawSpeciesTable()"><b>${count('Mammals')}</b>mammal species</div>
     <div class="stat"><b>${SPECIES.photos.toLocaleString()}</b>sorted photos</div>
     <div class="stat noprint" style="cursor:pointer" onclick="show('check')"><b>${SPECIES.check.toLocaleString()}</b>to check</div></div>
-   ${Object.keys(SPECIES.others||{}).length?`<div class="sortbar noprint">Other photos: ${Object.entries(SPECIES.others).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="chip" onclick="findOther('${esc(k).replace(/'/g,"\\'")}')">${esc(k)} (${n.toLocaleString()})</span>`).join('')}</div>`:''}
+   ${Object.keys(SPECIES.others||{}).length?`<div class="sortbar noprint">My categories &amp; other photos: ${Object.entries(SPECIES.others).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="chip" onclick="findOther('${esc(k).replace(/'/g,"\\'")}')">${esc(k)} (${n.toLocaleString()})</span>`).join('')}<span class="chip" onclick="newCatChip()">+ New category</span></div>`:''}
    <div class="groupchips noprint"><span class="chip ${GROUP?'':'on'}" onclick="GROUP='';drawSpeciesTable()">All (${count('')})</span>${groups.map(g=>`<span class="chip ${g===GROUP?'on':''}" onclick="GROUP='${esc(g)}';drawSpeciesTable()">${esc(g)} (${count(g)})</span>`).join('')}
      <button class="btn" style="margin-left:auto" onclick="window.print()">Print this list</button></div>
    <div class="sortbar noprint">Sort: ${[['en','A–Z English'],['af','A–Z Afrikaans'],['n','Most photos'],['first','First year']].map(([k,t])=>`<span class="chip ${SORT===k?'on':''}" onclick="setSort('${k}')">${t}</span>`).join('')}</div>
