@@ -2609,7 +2609,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "9"
+VIEWER_VERSION = "10"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3207,6 +3207,22 @@ def viewer_main():
                 elif path == "/api/delete":
                     ok, msg = photos.delete(int(body["id"]))
                     self._send({"ok": ok, "message": msg})
+                elif path == "/api/move_many":
+                    # ticked photos: all to one animal (or People / No animal), or all to the Trash
+                    target, done, failed, last = body.get("target", ""), 0, 0, ""
+                    for i in body.get("ids", []):
+                        try:
+                            if target == "trash":
+                                ok, last = photos.delete(int(i))
+                            elif target == "people":
+                                ok, last = photos.move(int(i), "noanimal", no_animal_sub="People")
+                            else:
+                                ok, last = photos.move(int(i), target)
+                        except Exception as ex:
+                            ok, last = False, str(ex)
+                        done += bool(ok)
+                        failed += not ok
+                    self._send({"ok": done > 0, "done": done, "failed": failed, "message": last})
                 elif path in ("/api/reveal", "/api/open"):
                     e = photos.get(int(body["id"]))
                     if e:
@@ -3312,6 +3328,16 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer}
 .tile:hover{border-color:var(--accent)}
 .tile img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;background:#ddd6c6}
+.tile{position:relative}
+.tick{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:7px;background:rgba(255,255,255,.85);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;cursor:pointer}
+.tile.ticked{outline:4px solid #5d7a2e;outline-offset:-4px}
+.tile.ticked .tick{background:#5d7a2e;border-color:#5d7a2e}
+#tickbar{position:fixed;left:0;right:0;bottom:0;background:#2f3a22;color:#fff;padding:12px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:40;box-shadow:0 -2px 10px rgba(0,0,0,.25)}
+#tickbar input{font-size:16px;padding:8px 10px;border-radius:8px;border:0;flex:0 1 340px;min-width:220px}
+#tickbar .btn{background:#fff;color:#2f3a22;border-color:#fff}
+#tickbar .btn.warn{background:transparent;color:#ffb4a8;border-color:#ffb4a8}
+#tickbar .btn.plain{background:transparent;color:#fff;border-color:#8a9a6a}
+body.ticking{padding-bottom:80px}
 .tile div{padding:7px 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:5px;background:#efe3c6;color:#7a5a12;margin-left:4px}
 /* species */
@@ -3427,6 +3453,7 @@ async function start(){
 }
 function show(t){
   TAB=t; ['check','find','species'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
+  if(t!=='find'&&typeof TICKED!=='undefined'&&TICKED.size){TICKED.clear();drawTickbar()}
   $('#t-check').textContent=`Check me (${CHECK.length})`;
   if(t==='check') drawCheck(); else if(t==='find') drawFind(); else drawSpecies();
 }
@@ -3447,6 +3474,7 @@ function drawCheck(){
      <div class="row"><input type="text" id="other" list="animals" placeholder="e.g. Luiperd" onkeydown="if(event.key==='Enter')moveOther()"><button class="btn main" onclick="moveOther()">Put it there</button></div>
      <hr>
      <div class="row"><button class="btn" onclick="moveCheck('people')">People</button><button class="btn" onclick="moveCheck('noanimal')">No animal in this photo</button></div>
+     <div class="row"><button class="btn" onclick="setQCheck()" title="See all Check me photos at once and tick several">See all as small photos (tick many)</button></div>
      <div class="row"><button class="btn" onclick="CI++;drawCheck()">Skip for now  &rarr;</button>
        <button class="btn" onclick="CI=(CI-1+CHECK.length)%CHECK.length;drawCheck()">&larr; Back</button></div>
      <div class="row"><button class="btn warn" onclick="delCheck()">Delete this copy</button></div>
@@ -3515,19 +3543,61 @@ function drawFind(){
   if(LASTSP||LASTQ||LASTSUB) runSearch(0);
 }
 function setQ(q){$('#q').value=q;doSearch();return false}
-function doSearch(){LASTQ=$('#q').value.trim();LASTSP='';LASTSUB='';runSearch(0)}
-function findSpecies(en){LASTSP=en;LASTQ='';LASTSUB='';show('find')}
-function findOther(sub){LASTSUB=sub;LASTSP='';LASTQ='';show('find')}
+function setQCheck(){LASTQ='check me';LASTSP='';LASTSUB='';TICKED.clear();show('find')}
+function doSearch(){LASTQ=$('#q').value.trim();LASTSP='';LASTSUB='';TICKED.clear();drawTickbar();runSearch(0)}
+function findSpecies(en){LASTSP=en;LASTQ='';LASTSUB='';TICKED.clear();drawTickbar();show('find')}
+function findOther(sub){LASTSUB=sub;LASTSP='';LASTQ='';TICKED.clear();drawTickbar();show('find')}
 async function runSearch(offset){
   const r=await get(`/api/search?q=${encodeURIComponent(LASTQ)}&species=${encodeURIComponent(LASTSP)}&sub=${encodeURIComponent(LASTSUB)}&offset=${offset}`);
   if(!offset) RESULTS=[];
   RESULTS=RESULTS.concat(r.items);
   const title=LASTSUB?esc(LASTSUB):LASTSP?(()=>{const l=LABELS.find(x=>x.en===LASTSP);return both(LASTSP,l&&l.af)})():`"${esc(LASTQ)}"`;
   $('#res').innerHTML=`<p class="big">${r.total.toLocaleString()} photo${r.total===1?'':'s'} &middot; ${title}</p>
-   <div class="grid">${RESULTS.map((p,i)=>`<div class="tile" onclick="openView(${i})"><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
+   <p class="muted small noprint">Tick the photos that are in the wrong place (click the square; hold Shift to tick a whole row of photos), then choose where they must go. <a href="#" onclick="tickAll();return false">Tick all ${RESULTS.length} shown</a></p>
+   <div class="grid">${RESULTS.map((p,i)=>`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
    ${RESULTS.length<r.total?`<p style="text-align:center"><button class="btn" onclick="runSearch(${RESULTS.length})">Show more</button></p>`:''}`;
 }
 function openView(i){VI=i;drawView()}
+/* ---------------- tick many photos, move them in one go */
+let TICKED=new Set(), LASTTICK=null;
+function tick(ev,i){
+  ev.stopPropagation();
+  const id=RESULTS[i].id, on=!TICKED.has(id);
+  if(ev.shiftKey&&LASTTICK!==null){const a=Math.min(LASTTICK,i),b=Math.max(LASTTICK,i);for(let k=a;k<=b;k++){on?TICKED.add(RESULTS[k].id):TICKED.delete(RESULTS[k].id);paintTile(k)}}
+  else{on?TICKED.add(id):TICKED.delete(id);paintTile(i)}
+  LASTTICK=i; drawTickbar();
+}
+function paintTile(i){const t=$('#tile'+i); if(!t)return; const on=TICKED.has(RESULTS[i].id); t.classList.toggle('ticked',on); t.querySelector('.tick').innerHTML=on?'&#10003;':''}
+function tickAll(){RESULTS.forEach((p,i)=>{TICKED.add(p.id);paintTile(i)});drawTickbar()}
+function untickAll(){TICKED.clear();RESULTS.forEach((p,i)=>paintTile(i));drawTickbar()}
+function drawTickbar(){
+  let bar=$('#tickbar');
+  if(!TICKED.size){if(bar)bar.remove();document.body.classList.remove('ticking');return}
+  if(!bar){bar=document.createElement('div');bar.id='tickbar';document.body.appendChild(bar);document.body.classList.add('ticking');
+    bar.innerHTML=`<b id="tb-n"></b><span>Move them to:</span>
+     <input type="text" id="tb-to" list="animals" placeholder="type the animal, e.g. Gevlekte Hiëna" onkeydown="if(event.key==='Enter')moveTicked()">
+     <button class="btn" onclick="moveTicked()">Move</button>
+     <button class="btn" onclick="moveTicked('people')">People</button>
+     <button class="btn" onclick="moveTicked('noanimal')">No animal</button>
+     <button class="btn warn" onclick="moveTicked('trash')">Delete</button>
+     <button class="btn plain" onclick="untickAll()">Untick all</button>`}
+  $('#tb-n').textContent=`${TICKED.size} photo${TICKED.size===1?'':'s'} ticked.`;
+}
+async function moveTicked(target){
+  let name;
+  if(!target){const v=$('#tb-to').value.trim(); if(!v){toast('Type the name of the animal first');return}
+    const l=labelFromInput(v); if(!l){askNew(v,lab=>moveTicked(lab.en));return} target=l.en; name=both(l.en,l.af)}
+  const n=TICKED.size;
+  if(target==='trash'&&!confirm(`Put these ${n} copies in the Trash?\n\nYour original photos are not touched.`))return;
+  if(target==='noanimal') name='No animal'; if(target==='people') name='People';
+  $('#tb-n').textContent=`Moving ${n} photos...`;
+  const r=await post('/api/move_many',{ids:[...TICKED],target});
+  if(!r.ok){alert(r.message||'Nothing could be moved.');return}
+  toast(target==='trash'?`${r.done} photos put in the Trash`:`${r.done} photos moved to ${name.replace(/<[^>]+>/g,'')}`+(r.failed?` (${r.failed} could not)`:''));
+  TICKED.clear(); drawTickbar();
+  try{CHECK=await get('/api/check'); $('#t-check').textContent=`Check me (${CHECK.length})`}catch(e){}
+  SPECIES=null; runSearch(0);
+}
 function closeView(){VI=-1;$('#view').classList.remove('show')}
 function drawView(){
   const p=RESULTS[VI]; if(!p){closeView();return}
