@@ -2688,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "19"
+VIEWER_VERSION = "20"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2981,11 +2981,76 @@ class PhotoLibrary:
         cats = list(DEFAULT_CATEGORIES)
         try:
             for ln in (self.lib / CATEGORIES_FILE).read_text(encoding="utf-8").splitlines():
-                if ln.strip() and ln.strip() not in cats:
-                    cats.append(ln.strip())
+                ln = ln.strip()
+                if ln.startswith("-"):              # a standard one that was renamed
+                    if ln[1:] in cats:
+                        cats.remove(ln[1:])
+                elif ln and ln not in cats:
+                    cats.append(ln)
         except OSError:
             pass
         return sorted(cats, key=lambda c: (c != "People", c.lower()))
+
+    def rename_category(self, old, new):
+        """Rename one of Willie's categories: its folder (and 'Old - name' folders under it) and
+        everything the lists remember about it. -> (ok, message)"""
+        new = safe_name(new.strip())[:60]
+        cats = self.categories()
+        if old not in cats:
+            return False, "That is not one of your categories."
+        if not new or new == "Unknown":
+            return False, "Please type a name."
+        if new == old:
+            return True, new
+        if sort_is_busy() or _lock_held("_recheck.lock"):
+            return False, "Wildlife Sorter is busy (sorting or looking again). Please rename when it has finished."
+        base = self.lib / "_No animal"
+        pairs = [(old, new)] + [(c, new + c[len(old):]) for c in cats if c.startswith(old + " - ")]
+        moved = {}
+        with self.lock:
+            for a, b in pairs:
+                src, dst = base / safe_name(a), base / safe_name(b)
+                if src.is_dir():
+                    if dst.exists():                 # the new name exists already: put them together
+                        for f in list(src.iterdir()):
+                            t, n = dst / f.name, 2
+                            while t.exists():
+                                t = dst / f"{f.stem} ({n}){f.suffix}"
+                                n += 1
+                            shutil.move(str(f), str(t))
+                            _fix_paths(self.lib, f, t)
+                            moved[f] = t
+                        try:
+                            src.rmdir()
+                        except OSError:
+                            pass
+                    else:
+                        os.rename(src, dst)
+                        _fix_paths(self.lib, src, dst)
+            lines = []
+            try:
+                lines = [ln.strip() for ln in (self.lib / CATEGORIES_FILE).read_text(encoding="utf-8").splitlines()
+                         if ln.strip()]
+            except OSError:
+                pass
+            for a, b in pairs:
+                lines = [ln for ln in lines if ln != a]
+                if a in DEFAULT_CATEGORIES:
+                    lines.append("-" + a)
+                if b not in lines and b not in DEFAULT_CATEGORIES:
+                    lines.append(b)
+            (self.lib / CATEGORIES_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            # the photos in memory: new folder (and new file name when two folders were put together)
+            newname = dict(pairs)
+            for e in self.entries:
+                if e["kind"] == "noanimal" and e.get("sub") in newname:
+                    b = newname[e["sub"]]
+                    d = base / safe_name(b)
+                    e["sub"] = b
+                    e["path"] = moved.get(e["path"], d / e["path"].name)
+                    e["companions"] = [moved.get(c, d / c.name) for c in e["companions"]]
+                    e["text"] = None
+        return True, new
 
     def add_category(self, name):
         name = safe_name(name.strip())[:60]
@@ -3431,6 +3496,9 @@ def viewer_main():
                     else:
                         ok, msg = photos.move(int(body["id"]), t)
                     self._send({"ok": ok, "message": msg})
+                elif path == "/api/renamecategory":
+                    ok, res = photos.rename_category(body.get("old", ""), body.get("new", ""))
+                    self._send({"ok": ok, "name": res} if ok else {"ok": False, "message": res})
                 elif path == "/api/addcategory":
                     ok, res = photos.add_category(body.get("name", ""))
                     self._send({"ok": ok, "name": res} if ok else {"ok": False, "message": res})
@@ -3849,13 +3917,21 @@ function setQCheck(){LASTQ='check me';LASTSP='';LASTSUB='';TICKED.clear();show('
 function doSearch(){LASTQ=$('#q').value.trim();LASTSP='';LASTSUB='';TICKED.clear();drawTickbar();runSearch(0)}
 function findSpecies(en){LASTSP=en;LASTQ='';LASTSUB='';TICKED.clear();drawTickbar();show('find')}
 async function newCatChip(){const t=await catTarget('new'); if(t){SPECIES=null;drawSpecies()}}
+async function renameCat(){
+  const old=LASTSUB, n=prompt(`New name for "${old}":`, old); if(!n||!n.trim()||n.trim()===old) return;
+  toast('Renaming...');
+  const r=await post('/api/renamecategory',{old,new:n.trim()}); if(!r.ok){alert(r.message);return}
+  toast(`"${old}" is now "${r.name}"`);
+  CATS=await get('/api/categories'); SPECIES=null; LASTSUB=r.name; runSearch(0);
+}
 function findOther(sub){LASTSUB=sub;LASTSP='';LASTQ='';TICKED.clear();drawTickbar();show('find')}
 async function runSearch(offset){
   const r=await get(`/api/search?q=${encodeURIComponent(LASTQ)}&species=${encodeURIComponent(LASTSP)}&sub=${encodeURIComponent(LASTSUB)}&offset=${offset}`);
   if(!offset) RESULTS=[];
   RESULTS=RESULTS.concat(r.items);
   const title=LASTSUB?esc(LASTSUB):LASTSP?(()=>{const l=LABELS.find(x=>x.en===LASTSP);return both(LASTSP,l&&l.af)})():`"${esc(LASTQ)}"`;
-  $('#res').innerHTML=`<p class="big">${r.total.toLocaleString()} photo${r.total===1?'':'s'} &middot; ${title}</p>
+  $('#res').innerHTML=`<p class="big">${r.total.toLocaleString()} photo${r.total===1?'':'s'} &middot; ${title}
+     ${LASTSUB&&CATS.includes(LASTSUB)?`<button class="btn" style="margin-left:12px" onclick="renameCat()">Rename this category</button>`:''}</p>
    <p class="muted small noprint">Tick the photos that are in the wrong place (click the square; hold Shift to tick a whole row of photos), then choose where they must go. <a href="#" onclick="tickAll();return false">Tick all ${RESULTS.length} shown</a></p>
    <div class="grid">${RESULTS.map((p,i)=>`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
    ${RESULTS.length<r.total?`<p style="text-align:center"><button class="btn" onclick="runSearch(${RESULTS.length})">Show more</button></p>`:''}`;
@@ -3863,12 +3939,17 @@ async function runSearch(offset){
 function openView(i){VI=i;drawView()}
 /* ---------------- tick many photos, move them in one go */
 function catSelect(fn){   /* a drop-down with Willie's own categories */
-  return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="newgc">+ Add a grandchild's name…</option><option value="new">+ New category…</option></select>`;
+  return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="newgc">+ Add a name under ${esc(gcBase())}…</option><option value="new">+ New category…</option></select>`;
+}
+function gcBase(){   /* 'Grandchildren', or what Willie renamed it to (the one with names under it) */
+  if(CATS.includes('Grandchildren')) return 'Grandchildren';
+  const h=CATS.find(c=>!c.includes(' - ')&&CATS.some(d=>d.startsWith(c+' - ')));
+  return h||'Grandchildren';
 }
 async function catTarget(v){   /* 'new' / 'newgc' -> ask a name; -> 'other:<name>' or null */
   if(v!=='new'&&v!=='newgc') return v;
   let n=prompt(v==='newgc'?"The grandchild's name (for example: Anna):":'Name of the new category (for example: Family, Namakwa Flowers):'); if(!n||!n.trim()) return null;
-  n=n.trim(); if(v==='newgc') n='Grandchildren - '+n.charAt(0).toUpperCase()+n.slice(1);
+  n=n.trim(); if(v==='newgc') n=gcBase()+' - '+n.charAt(0).toUpperCase()+n.slice(1);
   const r=await post('/api/addcategory',{name:n}); if(!r.ok){alert(r.message);return null}
   try{CATS=await get('/api/categories')}catch(e){if(!CATS.includes(r.name)) CATS.push(r.name)} SPECIES=null;
   return 'other:'+r.name;
@@ -4191,7 +4272,10 @@ def home_main(what="home"):
 
 def _fix_paths(lib, old, new):
     """The lists in the library remember where each photo is: point them to the new place."""
-    old, new = str(old).rstrip("/") + "/", str(new).rstrip("/") + "/"
+    if Path(new).is_file():                   # one file: exact name
+        old, new = str(old) + ",", str(new) + ","
+    else:
+        old, new = str(old).rstrip("/") + "/", str(new).rstrip("/") + "/"
     for f in list(Path(lib).glob("*.csv")) + list(Path(lib).glob("*.txt")):
         try:
             t = f.read_text(encoding="utf-8")
