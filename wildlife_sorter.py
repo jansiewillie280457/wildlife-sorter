@@ -173,6 +173,10 @@ for args in [
     ("Pelomedusa Pelusios", C, "Reptilia", "Testudines", "Pelomedusidae"),
     ("Chiromantis", C, "Amphibia", "Anura", "Rhacophoridae"),
     ("Sclerophrys", C, "Amphibia", "Anura", "Bufonidae"),
+    # ---- insects and spiders (added 9 Dec: without their family tree the AI hardly saw them,
+    # and a bee on a flower became a 'Springhare')
+    ("Apis Xylocopa", "Arthropoda", "Insecta", "Hymenoptera", "Apidae"),
+    ("Trichonephila", "Arthropoda", "Arachnida", "Araneae", "Araneidae"),
 ]:
     TAXONOMY.update(_m(*args))
 
@@ -183,6 +187,16 @@ GROUPS = {
     "Scarabaeinae": "Animalia Arthropoda Insecta Coleoptera Scarabaeidae Scarabaeinae",
     "Odonata": "Animalia Arthropoda Insecta Odonata",
     "Araneae": "Animalia Arthropoda Arachnida Araneae",
+    "Vespidae": "Animalia Arthropoda Insecta Hymenoptera Vespidae",
+    "Heterocera": "Animalia Arthropoda Insecta Lepidoptera",
+    "Caelifera": "Animalia Arthropoda Insecta Orthoptera Caelifera",
+    "Mantodea": "Animalia Arthropoda Insecta Mantodea",
+    "Coleoptera": "Animalia Arthropoda Insecta Coleoptera",
+    "Formicidae": "Animalia Arthropoda Insecta Hymenoptera Formicidae",
+    "Diptera": "Animalia Arthropoda Insecta Diptera",
+    "Isoptera": "Animalia Arthropoda Insecta Blattodea Termitoidae",
+    "Scorpiones": "Animalia Arthropoda Arachnida Scorpiones",
+    "Diplopoda": "Animalia Arthropoda Diplopoda",
 }
 
 
@@ -373,7 +387,7 @@ class Classifier:
 
     def _text_features(self, tokenizer, model_key, cache_dir):
         torch = self.torch
-        key = hashlib.sha1(("v3|" + model_key + "|" + "|".join(
+        key = hashlib.sha1(("v4|" + model_key + "|" + "|".join(
             f"{l.group}/{l.common}/{l.scientific}" for l in self.labels)).encode()).hexdigest()[:16]
         cache = Path(cache_dir) / f"text_{key}.pt"
         if cache.exists():
