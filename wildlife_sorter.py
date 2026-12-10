@@ -2688,7 +2688,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "22"
+VIEWER_VERSION = "23"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2990,6 +2990,37 @@ class PhotoLibrary:
         except OSError:
             pass
         return sorted(cats, key=lambda c: (c != "People", c.lower()))
+
+    def remove_category(self, name):
+        """Remove a name ('Kleinkinders - Tivan'): its photos go back to 'Kleinkinders'.
+        A main category can only be removed when it is empty (nothing is ever thrown away here)."""
+        cats = self.categories()
+        if name not in cats:
+            return False, "That is not one of your categories."
+        head, _, rest = name.partition(" - ")
+        if rest and head in cats:
+            ok, msg = self.rename_category(name, head)        # puts the photos together with 'head'
+            return (ok, head) if ok else (False, msg)
+        with self.lock:
+            n = sum(1 for e in self.entries if e["kind"] == "noanimal" and e.get("sub") == name
+                    and not e.get("gone"))
+        if n or any(c.startswith(name + " - ") for c in cats):
+            return False, (f'"{name}" still has photos or names in it. Move those photos to another '
+                           "category first (tick them and choose where they must go), then remove it.")
+        lines = []
+        try:
+            lines = [ln.strip() for ln in (self.lib / CATEGORIES_FILE).read_text(encoding="utf-8").splitlines()
+                     if ln.strip() and ln.strip() != name]
+        except OSError:
+            pass
+        if name in DEFAULT_CATEGORIES:
+            lines.append("-" + name)
+        (self.lib / CATEGORIES_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            (self.lib / "_No animal" / safe_name(name)).rmdir()
+        except OSError:
+            pass
+        return True, ""
 
     def rename_category(self, old, new):
         """Rename one of Willie's categories: its folder (and 'Old - name' folders under it) and
@@ -3499,6 +3530,9 @@ def viewer_main():
                 elif path == "/api/renamecategory":
                     ok, res = photos.rename_category(body.get("old", ""), body.get("new", ""))
                     self._send({"ok": ok, "name": res} if ok else {"ok": False, "message": res})
+                elif path == "/api/removecategory":
+                    ok, res = photos.remove_category(body.get("name", ""))
+                    self._send({"ok": ok, "back": res} if ok else {"ok": False, "message": res})
                 elif path == "/api/addcategory":
                     ok, res = photos.add_category(body.get("name", ""))
                     self._send({"ok": ok, "name": res} if ok else {"ok": False, "message": res})
@@ -3940,6 +3974,15 @@ async function addNameChip(head){
   CATS=await get('/api/categories'); SPECIES=null; try{SPECIES=await get('/api/species')}catch(e){}
   runSearch(0); toast(`${r.name} added - tick photos and choose it in the bar at the bottom`);
 }
+async function removeCat(){
+  const name=LASTSUB, head=name.split(' - ')[0], isName=name.includes(' - ')&&CATS.includes(head);
+  if(!confirm(isName?`Remove the name "${name.slice(head.length+3)}"?\n\nNo photos are lost: its photos go back to "${head}" (no name yet).`
+                    :`Remove the category "${name}"?`)) return;
+  const r=await post('/api/removecategory',{name}); if(!r.ok){alert(r.message);return}
+  CATS=await get('/api/categories'); SPECIES=null; await ensureSpecies();
+  toast(isName?`Removed - the photos are back in ${head}`:`"${name}" removed`);
+  if(isName){LASTSUB=head; runSearch(0)} else show('species');
+}
 async function renameCat(){
   const old=LASTSUB, n=prompt(`New name for "${old}":`, old); if(!n||!n.trim()||n.trim()===old) return;
   toast('Renaming...');
@@ -3955,7 +3998,7 @@ async function runSearch(offset){
   RESULTS=RESULTS.concat(r.items);
   const title=LASTSUB?esc(LASTSUB):LASTSP?(()=>{const l=LABELS.find(x=>x.en===LASTSP);return both(LASTSP,l&&l.af)})():`"${esc(LASTQ)}"`;
   $('#res').innerHTML=`<p class="big">${r.total.toLocaleString()} photo${r.total===1?'':'s'} &middot; ${title}
-     ${LASTSUB&&CATS.includes(LASTSUB)?`<button class="btn" style="margin-left:12px" onclick="renameCat()">Rename</button>`:''}</p>
+     ${LASTSUB&&CATS.includes(LASTSUB)?`<button class="btn" style="margin-left:12px" onclick="renameCat()">Rename</button><button class="btn warn" style="margin-left:8px" onclick="removeCat()">Remove</button>`:''}</p>
    ${namesBar()}
    <p class="muted small noprint">Tick the photos that are in the wrong place (click the square; hold Shift to tick a whole row of photos), then choose where they must go. <a href="#" onclick="tickAll();return false">Tick all ${RESULTS.length} shown</a></p>
    <div class="grid">${RESULTS.map((p,i)=>`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
