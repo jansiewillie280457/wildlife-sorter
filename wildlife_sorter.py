@@ -2718,7 +2718,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "24"
+VIEWER_VERSION = "25"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -4032,9 +4032,17 @@ async function runSearch(offset){
    ${namesBar()}
    <p class="muted small noprint">Tick the photos that are in the wrong place (click the square; hold Shift to tick a whole row of photos), then choose where they must go. <a href="#" onclick="tickAll();return false">Tick all ${RESULTS.length} shown</a></p>
    <div class="grid">${RESULTS.map((p,i)=>`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span><img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}${p.kind==='check'?'<span class="tag">check</span>':''}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`).join('')}</div>
-   ${RESULTS.length<r.total?`<p style="text-align:center"><button class="btn" onclick="runSearch(${RESULTS.length})">Show more</button></p>`:''}`;
+   ${RESULTS.length<r.total?`<p style="text-align:center"><button class="btn" id="more" onclick="runSearch(${RESULTS.length})">Show more (${RESULTS.length.toLocaleString()} of ${r.total.toLocaleString()} shown)</button></p>`:(r.total>120?`<p class="muted" style="text-align:center">All ${r.total.toLocaleString()} photos shown.</p>`:'')}`;
+  autoMore();
 }
 function openView(i){VI=i;drawView()}
+let MOREOBS=null;
+function autoMore(){   /* scrolling to the bottom loads the next photos by itself */
+  if(MOREOBS) MOREOBS.disconnect();
+  const b=$('#more'); if(!b||!('IntersectionObserver' in window)) return;
+  MOREOBS=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&!b.disabled){const go=b.onclick;b.disabled=true;b.textContent='Loading more...';if(go)go.call(b)}},{rootMargin:'400px'});
+  MOREOBS.observe(b);
+}
 /* ---------------- tick many photos, move them in one go */
 function catSelect(fn){   /* a drop-down with Willie's own categories */
   return `<select class="catsel" onchange="if(this.value){const v=this.value;this.value='';${fn}(v)}"><option value="">Other: choose…</option>${CATS.map(c=>`<option value="other:${esc(c)}">${esc(c)}</option>`).join('')}<option value="newgc">+ Add a name under ${esc(gcBase())}…</option><option value="new">+ New category…</option></select>`;
