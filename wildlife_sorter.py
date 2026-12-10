@@ -4651,15 +4651,47 @@ def export_flow():
              f"but there is only {_gb(free)} free.")
         return
     nphotos = sum(1 for a, _ in jobs if a.suffix.lower() in PHOTO_EXTS | RAW_EXTS)
-    if ask(f"Copy {nphotos:,} photos ({_gb(size)}) to:\n{dest}\n\n"
-           + ("A copy made earlier is there: only new and changed photos are copied.\n\n" if already else "")
-           + "This can take a while. Keep both discs connected. You can carry on working - a window "
-           "comes up when it is finished.", ["Cancel", "Copy"], "Copy", "Cancel") != "Copy":
+    # what is in an earlier copy but no longer in the library (moved, deleted, renamed)
+    extra = _export_extras(dest, jobs)
+    ours = (dest / EXPORT_MARK).exists() or (dest / "Wildlife").is_dir()   # also a copy made before the mark
+    n_extra = sum(1 for f in extra if f.suffix.lower() in PHOTO_EXTS | RAW_EXTS)
+    text = f"Copy {nphotos:,} photos ({_gb(size)}) to:\n{dest}\n\n"
+    if already:
+        text += "A copy made earlier is there: only new and changed photos are copied.\n\n"
+    if extra and ours:
+        text += (f"{n_extra:,} photos in that copy are no longer in your library (you moved, renamed or "
+                 "deleted them). They go to the Trash of that disc, so the copy matches your library. "
+                 "You can still take them out of the Trash.\n\n")
+    elif extra:
+        text += (f"That folder has {len(extra):,} files that are not from your library. They are left "
+                 "alone.\n\n")
+    text += ("This can take a while. Keep both discs connected. You can carry on working - a window "
+             "comes up when it is finished.")
+    if ask(text, ["Cancel", "Copy"], "Copy", "Cancel") != "Copy":
         return
-    export_copy(jobs, dest)
+    export_copy(jobs, dest, extra if ours or not dest.exists() else [])
 
 
-def export_copy(jobs, dest):
+EXPORT_MARK = ".wildlife-sorter-copy"      # marks a folder made by Copy to another disc
+
+
+def _export_extras(dest, jobs):
+    """Files in an earlier copy that the library does not have any more."""
+    if not dest.is_dir():
+        return []
+    want = {str(b) for _, b in jobs}
+    out = []
+    for root, _, files in os.walk(dest):
+        for f in files:
+            if f in (".DS_Store", EXPORT_MARK) or f.startswith("._") or f.endswith(".copying"):
+                continue
+            p = Path(root) / f
+            if str(p) not in want:
+                out.append(p)
+    return out
+
+
+def export_copy(jobs, dest, extra=()):
     import fcntl
     lock = open(HERE / "_exporting.lock", "a")
     try:
@@ -4692,6 +4724,30 @@ def export_copy(jobs, dest):
                 break
         if k % 25 == 0 or k == total:
             status(state="copying", done=k)
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / EXPORT_MARK).write_text("Made by Wildlife Sorter - Copy to another disc\n")
+    except OSError:
+        pass
+    trashed = 0
+    if extra and not problems:              # make the copy match the library: the rest to the Trash
+        for i in range(0, len(extra), 100):
+            ok, err = _to_trash(extra[i:i + 100])
+            if not ok:
+                problems.append("Trash: " + err)
+                break
+            trashed += len(extra[i:i + 100])
+        for root, dirs, files in os.walk(dest, topdown=False):   # folders left empty
+            if Path(root) != dest:
+                left = [f for f in os.listdir(root) if f not in (".DS_Store",)]
+                if not left:
+                    try:
+                        dsf = Path(root) / ".DS_Store"
+                        if dsf.exists():
+                            dsf.unlink()
+                        os.rmdir(root)
+                    except OSError:
+                        pass
     status(state="done", done=total)
     lock.close()
     subprocess.Popen(["afplay", "/System/Library/Sounds/Glass.aiff"],
@@ -4702,7 +4758,9 @@ def export_copy(jobs, dest):
                + "\n".join(problems[:5]))
     else:
         msg = (f"Finished! Your sorted photos are copied to:\n{dest}\n\n"
-               f"{copied:,} files copied" + (" (the others were there already)." if copied < total else "."))
+               f"{copied:,} files copied" + (" (the others were there already)." if copied < total else ".")
+               + (f"\n{trashed:,} files that are no longer in your library went to the Trash of that disc."
+                  if trashed else ""))
     if ask(msg, ["Close", "Show in Finder"], "Show in Finder") == "Show in Finder":
         subprocess.run(["open", str(dest)])
 
