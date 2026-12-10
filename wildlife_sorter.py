@@ -675,20 +675,50 @@ class ExifTool:
     """Keeps one exiftool running and feeds it files (fast for tens of thousands of files)."""
 
     def __init__(self, cmd):
-        self.p = subprocess.Popen(cmd + ["-stay_open", "True", "-@", "-"],
+        self.cmd = cmd
+        self.lock = threading.Lock()      # one question at a time: two at once made it hang for ever
+        self._start()
+
+    def _start(self):
+        self.p = subprocess.Popen(self.cmd + ["-stay_open", "True", "-@", "-"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
 
-    def run(self, args):
-        self.p.stdin.write("\n".join(args) + "\n-execute\n")
-        self.p.stdin.flush()
-        out = []
-        while True:
-            line = self.p.stdout.readline()
-            if not line or line.strip() == "{ready}":
-                break
-            out.append(line)
-        return "".join(out)
+    def run(self, args, timeout=60):
+        with self.lock:
+            p = self.p
+            stuck = threading.Event()
+
+            def give_up():                     # no answer in time: stop it (the readline then ends)
+                stuck.set()
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+            timer = threading.Timer(timeout, give_up)
+            timer.daemon = True
+            try:
+                p.stdin.write("\n".join(args) + "\n-execute\n")
+                p.stdin.flush()
+                timer.start()
+                out = []
+                while True:
+                    line = p.stdout.readline()
+                    if not line or line.strip() == "{ready}":
+                        break
+                    out.append(line)
+                timer.cancel()
+                if stuck.is_set() or not line:
+                    raise TimeoutError("exiftool did not answer")
+                return "".join(out)
+            except Exception:
+                timer.cancel()
+                try:                           # stuck: start a fresh exiftool, carry on without it
+                    self.p.kill()
+                except Exception:
+                    pass
+                self._start()
+                raise
 
     def add_keywords(self, path, keywords):
         if not keywords:
@@ -2688,7 +2718,7 @@ def start_recheck_in_background():
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "23"
+VIEWER_VERSION = "24"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
