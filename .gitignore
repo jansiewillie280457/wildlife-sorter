@@ -7,3 +7,5 @@ settings.json
 _run_status.txt*
 my_species.csv
 _viewer_output.txt
+_focus_*
+_focus.lock

@@ -33,6 +33,7 @@ web browser - it runs on your Mac only:
 - **Find photos** - type an animal (English or Afrikaans, e.g. "spookvoel"), a year or a folder
   name: "luiperd 2009", "nossob". Click a photo to see it big, show it in Finder, or move it to the right animal.
 - **Species list** - every species you have photographed, with the number of photos and the years.
+- **Focus** - choose photos (an animal, a category, Check me, or ticked photos in Find photos); the program finds the animal and measures if *the animal* is sharp (a blurred background is fine). Blurriest first, with a close-up of the animal, so you can tick and delete the blurry ones. Scores are remembered in `_focus_scores.csv` in the library.
 
 Folders that still have English-only names are renamed to "English - Afrikaans" once, the next time you sort.
 

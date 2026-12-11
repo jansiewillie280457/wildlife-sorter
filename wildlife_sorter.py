@@ -2714,11 +2714,197 @@ def start_recheck_in_background():
     return True
 
 
+# ============================================================================= focus
+# The Focus tab: is the animal in the photo sharp? MegaDetector finds the animal; only that part
+# of the photo is measured (a blurred background is fine - a blurred animal is not). The close-up
+# is brought to one size first, so a small bird far away and a lion filling the frame are judged
+# the same way. Tested on 30 of Willie's kingfisher photos: blurry ones 16-34, sharp ones 56-100.
+FOCUS_SCORES = "_focus_scores.csv"          # in the library: remembered scores (measured once)
+FOCUS_FIELDS = ["copy", "mtime", "score", "how", "box"]
+FOCUS_JOB = "_focus_job.json"
+FOCUS_STATUS = "_focus_status.json"
+FOCUS_STOP = "_focus_stop"
+FOCUS_LOCK = "_focus.lock"
+
+
+def _focus_raw(gray, size=420):
+    """gray: PIL 'L' image of the part to judge -> about 0.15 (very blurry) to 0.65 (very sharp).
+    How much of the fine detail disappears when the picture is blurred on purpose: a sharp picture
+    loses a lot, a blurry one hardly changes. Does not depend on how bright or busy the photo is."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    c = gray.filter(ImageFilter.GaussianBlur(0.6))          # take away grain / JPEG noise
+    s = size / max(c.size)
+    c = c.resize((max(8, round(c.width * s)), max(8, round(c.height * s))), Image.BILINEAR)
+    a = np.asarray(c, dtype=np.float32)
+    n = 5
+    parts = []
+    for axis in (0, 1):
+        cs = np.cumsum(a, axis=axis, dtype=np.float32)
+        cs = np.concatenate([np.zeros_like(cs.take([0], axis=axis)), cs], axis=axis)
+        L = a.shape[axis]
+        b = (cs.take(range(n, L + 1), axis=axis) - cs.take(range(0, L + 1 - n), axis=axis)) / n
+        a2 = a.take(range(n // 2, n // 2 + b.shape[axis]), axis=axis)
+        d = np.abs(np.diff(a2, axis=axis))
+        v = np.maximum(0, d - np.abs(np.diff(b, axis=axis)))
+        parts.append((d, v))
+    H = min(parts[0][0].shape[0], parts[1][0].shape[0])
+    W = min(parts[0][0].shape[1], parts[1][0].shape[1])
+    t = max(8, max(H, W) // 6)
+    ny, nx = max(1, H // t), max(1, W // t)
+    if H < t or W < t:
+        return 0.0
+
+    def tiles(x):
+        return x[:ny * t, :nx * t].reshape(ny, t, nx, t).sum(axis=(1, 3))
+    (dV, vV), (dH, vH) = [(tiles(d[:H, :W]), tiles(v[:H, :W])) for d, v in parts]
+    sharp = np.minimum(vV / (dV + 1e-3), vH / (dH + 1e-3))   # both ways: movement blur counts too
+    edge = (dV + dH) / (t * t)
+    ok = edge >= max(3.0, 0.5 * edge.max())                    # only the parts with detail (eye, feathers)
+    vals = np.sort(sharp[ok])[::-1]
+    return float(vals[:3].mean()) if len(vals) else 0.0
+
+
+def focus_percent(raw):
+    return int(round(min(1.0, max(0.0, (raw - 0.15) / 0.45)) * 100))
+
+
+def measure_focus(path, detector):
+    """-> (score 0-100, how, box) - how: 'animal', 'person' or 'whole' (no animal found: less exact);
+    box: the part measured as 'x;y;w;h' (fractions of the photo), '' for the whole photo."""
+    from PIL import Image, ImageOps
+    path = Path(path)
+    big = None
+    if path.suffix.lower() in {".jpg", ".jpeg"}:
+        try:
+            big = Image.open(path)
+            big.draft("L", (3000, 3000))
+            big = ImageOps.exif_transpose(big).convert("L")
+        except Exception:
+            big = None
+    small = load_image(path)
+    if big is None:
+        big = small.convert("L")
+    box, how = None, "whole"
+    if detector is not None:
+        dets = detector.detect(small)
+        for kind, minimum in (("animal", 0.2), ("person", 0.3)):
+            found = sorted([d for d in dets if d[0] == kind and d[1] >= minimum], key=lambda d: -d[1])
+            if found:
+                box, how = found[0][2], kind
+                break
+    W, H = big.size
+    if box:
+        x, y, w, h = box
+        px, py = w * 0.1, h * 0.1
+        part = big.crop((int(max(0, (x - px) * W)), int(max(0, (y - py) * H)),
+                         int(min(W, (x + w + px) * W)), int(min(H, (y + h + py) * H))))
+        if min(part.size) >= 24:
+            return focus_percent(_focus_raw(part)), how, ";".join(f"{v:.4f}" for v in box)
+    whole = big.copy()
+    whole.thumbnail((1400, 1400))
+    return focus_percent(_focus_raw(whole, 1000)), "whole", ""
+
+
+def read_focus_scores(lib):
+    """-> {relative path: (mtime, score, how)}"""
+    out = {}
+    p = Path(lib) / FOCUS_SCORES
+    if p.exists():
+        try:
+            with open(p, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    try:
+                        out[nfc(r["copy"])] = (float(r["mtime"]), int(r["score"]), r.get("how") or "",
+                                               r.get("box") or "")
+                    except (KeyError, ValueError):
+                        pass
+        except OSError:
+            pass
+    return out
+
+
+def _focus_key(lib, path):
+    try:
+        return nfc(str(Path(path).relative_to(lib)))
+    except ValueError:
+        return nfc(str(path))
+
+
+def focus_job():
+    """Background run (--focus): measure the photos listed in _focus_job.json."""
+    status = HERE / FOCUS_STATUS
+
+    def say(**kw):
+        try:
+            tmp = status.with_suffix(".tmp")
+            tmp.write_text(json.dumps(kw))
+            os.replace(tmp, status)
+        except OSError:
+            pass
+    job = json.loads((HERE / FOCUS_JOB).read_text())
+    lib = Path(job["lib"])
+    paths = [Path(p) for p in job["paths"]]
+    total = len(paths)
+    say(state="loading", done=0, total=total)
+    device = "cpu"
+    try:
+        import torch
+        device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+    except Exception:
+        pass
+    try:
+        detector = AnimalDetector(HERE / "cache", device)
+    except Exception as ex:
+        print(f"MegaDetector not available: {ex}")
+        detector = None
+    scores = lib / FOCUS_SCORES
+    new_file = not scores.exists()
+    done = 0
+    with open(scores, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FOCUS_FIELDS)
+        if new_file:
+            w.writeheader()
+        for p in paths:
+            if (HERE / FOCUS_STOP).exists():
+                break
+            say(state="measuring", done=done, total=total)
+            try:
+                mtime = p.stat().st_mtime
+                score, how, box = measure_focus(p, detector)
+                w.writerow({"copy": _focus_key(lib, p), "mtime": f"{mtime:.0f}", "score": score, "how": how,
+                            "box": box})
+                f.flush()
+            except Exception as ex:
+                print(f"could not measure {p.name}: {ex}")
+            done += 1
+    stopped = (HERE / FOCUS_STOP).exists()
+    say(state="done", done=done, total=total, stopped=stopped)
+
+
+def start_focus_in_background(lib, paths):
+    """-> 'started', 'busy' (already measuring) or 'nothing' (all measured before)."""
+    if not paths:
+        return "nothing"
+    try:
+        (HERE / FOCUS_STOP).unlink()
+    except OSError:
+        pass
+    if _lock_held(FOCUS_LOCK):
+        return "busy"
+    (HERE / FOCUS_JOB).write_text(json.dumps({"lib": str(lib), "paths": [str(p) for p in paths]}))
+    (HERE / FOCUS_STATUS).write_text(json.dumps({"state": "starting", "done": 0, "total": len(paths)}))
+    out = open(HERE / "_focus_output.txt", "w")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--focus"], cwd=str(HERE),
+                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    return "started"
+
+
 # ============================================================================= library window
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "25"
+VIEWER_VERSION = "26"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -2899,6 +3085,7 @@ class PhotoLibrary:
         return e["text"]
 
     def search(self, q="", species="", offset=0, limit=120, sub=""):
+        limit = max(1, min(int(limit), 100000))
         words = plain(q).split()
         with self.lock:
             hits = []
@@ -2941,6 +3128,34 @@ class PhotoLibrary:
                                  pct=(f"{float(c) * 100:.0f}%" if c else "")) for g, c in guesses]
             out.append(j)
         return out
+
+    def focus_scores(self, ids):
+        """-> {id: [score, how]} for the photos measured before (and not changed since)."""
+        p = self.lib / FOCUS_SCORES
+        try:
+            mt = p.stat().st_mtime
+        except OSError:
+            return {}
+        if getattr(self, "_focus_mt", None) != mt:
+            self._focus_cache, self._focus_mt = read_focus_scores(self.lib), mt
+        out = {}
+        for i in ids:
+            e = self.get(int(i))
+            if e is None:
+                continue
+            r = self._focus_cache.get(_focus_key(self.lib, e["path"]))
+            if r and abs(r[0] - e["mtime"]) < 2:
+                out[str(e["id"])] = [r[1], r[2], r[3]]
+        return out
+
+    def focus_start(self, ids):
+        known = self.focus_scores(ids)
+        paths = []
+        for i in ids:
+            e = self.get(int(i))
+            if e is not None and str(e["id"]) not in known:
+                paths.append(e["path"])
+        return start_focus_in_background(self.lib, paths), len(paths)
 
     def years_list(self):
         """Per top folder on the photo disc (2016, 2017, '2016 KGALAGADI-KRUGER'...): how many photos
@@ -3176,9 +3391,30 @@ class PhotoLibrary:
         return None
 
     # ------------------------------------------------------------------ pictures
-    def picture(self, e, size):
-        """-> (bytes, content type)"""
+    def picture(self, e, size, box=""):
+        """-> (bytes, content type). box 'x;y;w;h': a close-up of that part (the animal)."""
         p = e["path"]
+        if box:
+            from PIL import Image, ImageOps
+            x, y, w, h = [float(v) for v in box.split(";")]
+            im = None
+            if p.suffix.lower() in {".jpg", ".jpeg"}:
+                try:
+                    im = Image.open(p)
+                    im.draft("RGB", (3000, 3000))
+                    im = ImageOps.exif_transpose(im).convert("RGB")
+                except Exception:
+                    im = None
+            if im is None:
+                im = load_image(p)
+            W, H = im.size
+            px, py = max(w, h * H / W) * 0.25, max(h, w * W / H) * 0.25
+            im = im.crop((int(max(0, (x - px) * W)), int(max(0, (y - py) * H)),
+                          int(min(W, (x + w + px) * W)), int(min(H, (y + h + py) * H))))
+            im.thumbnail((1600, 1600))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=88)
+            return buf.getvalue(), "image/jpeg"
         if size == "big" and p.suffix.lower() in BROWSER_EXTS and p.stat().st_size < 40_000_000:
             return p.read_bytes(), "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
         px = 360 if size == "thumb" else 1600
@@ -3528,13 +3764,22 @@ def viewer_main():
                     self._send(st)
                 elif u.path == "/api/search":
                     self._send(photos.search(q.get("q", ""), q.get("species", ""), int(q.get("offset", 0)),
-                                             sub=q.get("sub", "")))
+                                             sub=q.get("sub", ""), limit=int(q.get("limit", 120))))
+                elif u.path == "/api/focus_status":
+                    try:
+                        st = json.loads((HERE / FOCUS_STATUS).read_text())
+                    except Exception:
+                        st = {"state": "none"}
+                    if st.get("state") not in ("done", "none") and not _lock_held(FOCUS_LOCK) \
+                            and time.time() - (HERE / FOCUS_STATUS).stat().st_mtime > 30:
+                        st = {"state": "done", "stopped": True}       # it was stopped (or the Mac restarted)
+                    self._send(st)
                 elif u.path.startswith("/api/photo/"):
                     e = photos.get(int(u.path.rsplit("/", 1)[1]))
                     if e is None:
                         self._send({"error": "gone"}, code=404)
                     else:
-                        data, ctype = photos.picture(e, q.get("size", "thumb"))
+                        data, ctype = photos.picture(e, q.get("size", "thumb"), q.get("box", ""))
                         self._send(data, ctype)
                 else:
                     self._send({"error": "not found"}, code=404)
@@ -3607,6 +3852,17 @@ def viewer_main():
                     self._send({"ok": True})
                 elif path == "/api/export":
                     start_home_in_background("export")
+                    self._send({"ok": True})
+                elif path == "/api/focus_scores":
+                    self._send(photos.focus_scores(body.get("ids", [])))
+                elif path == "/api/focus_start":
+                    what, n = photos.focus_start(body.get("ids", []))
+                    self._send({"ok": True, "state": what, "todo": n})
+                elif path == "/api/focus_stop":
+                    try:
+                        (HERE / FOCUS_STOP).write_text("stop")
+                    except OSError:
+                        pass
                     self._send({"ok": True})
                 elif path == "/api/recheck":
                     self._send({"ok": start_recheck_in_background()})
@@ -3726,6 +3982,11 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 #tickbar .btn.plain{background:transparent;color:#fff;border-color:#8a9a6a}
 body.ticking{padding-bottom:80px}
 .tile div{padding:7px 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbadge{position:absolute;top:8px;right:8px;padding:3px 9px;border-radius:6px;font-size:14px;font-weight:700;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.fb-blur{background:#b03a24}.fb-soft{background:#c58a12}.fb-sharp{background:#4f7a28}.fb-none{background:#77736a}
+.focuspick{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:18px}
+.focuspick select{font-size:17px;padding:9px 10px;border-radius:8px;border:1px solid #cfc7b5;background:#fff;max-width:100%}
+.bar{height:14px;background:#e6e0d0;border-radius:7px;overflow:hidden;margin:14px auto;max-width:520px}.bar>div{height:100%;background:var(--accent)}
 .tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:5px;background:#efe3c6;color:#7a5a12;margin-left:4px}
 /* species */
 .printonly{display:none}
@@ -3770,6 +4031,7 @@ td.sci{font-style:italic;color:var(--soft)}
     <button id="t-find" onclick="show('find')">Find photos</button>
     <button id="t-species" onclick="show('species')">Species list</button>
     <button id="t-years" onclick="show('years')">Years</button>
+    <button id="t-focus" onclick="show('focus')">Focus</button>
   </nav>
   <div class="right">
     <span id="place" class="place"></span>
@@ -3843,12 +4105,124 @@ async function start(){
   if(['starting','reading','loading','learning','testing','looking','moving'].includes(rs.state)){show('check');watchRecheck();}
 }
 function show(t){
-  TAB=t; ['check','find','species','years'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
+  TAB=t; ['check','find','species','years','focus'].forEach(x=>$('#t-'+x).classList.toggle('on',x===t));
   if(typeof TICKED!=='undefined'&&TICKED.size){TICKED.clear();drawTickbar()}
   if(t==='check'&&TAB_BEFORE!=='check') CHECKMODE='grid';
   TAB_BEFORE=t;
   $('#t-check').textContent=`Check me (${CHECK.length})`;
-  if(t==='check') drawCheck(); else if(t==='find') drawFind(); else if(t==='years') drawYears(); else drawSpecies();
+  if(t==='check') drawCheck(); else if(t==='find') drawFind(); else if(t==='years') drawYears(); else if(t==='focus') drawFocus(); else drawSpecies();
+}
+/* ---------------- focus: is the animal sharp? */
+let FOCUS=[], FOCUSWHAT='', FOCUSYEAR='', FOCUSTITLE='', FOCUSBUSY=false, FOCUSSHOW=120;
+let BLURBELOW=(()=>{try{return +localStorage.getItem('wsBlur')||38}catch(e){return 38}})();
+const SOFTBAND=18;
+function focusBand(p){if(p.focus==null) return 'none'; return p.focus<BLURBELOW?'blur':p.focus<BLURBELOW+SOFTBAND?'soft':'sharp'}
+const BANDNAME={blur:'Blurry',soft:'A bit soft',sharp:'Sharp',none:'Not measured'};
+async function drawFocus(){
+  await ensureSpecies(); if(TAB!=='focus') return;
+  const sp=[...SPECIES.species].sort((a,b)=>a.en.localeCompare(b.en));
+  const oth=Object.entries(SPECIES.others||{}).filter(([k,n])=>n>0).sort((a,b)=>a[0].localeCompare(b[0]));
+  const opt=(v,t)=>`<option value="${esc(v)}" ${v===FOCUSWHAT?'selected':''}>${t}</option>`;
+  $('#main').innerHTML=`<div class="focuspick">
+    <h2 style="margin:0 0 4px">Check the focus</h2>
+    <p class="muted" style="margin:0 0 14px">Choose the photos. The program finds the animal in each photo and measures if <b>the animal</b> is sharp
+      (a blurred background is fine). The blurriest photos are shown first, so you can tick them and delete them.</p>
+    <div class="row" style="flex-wrap:wrap;align-items:center">
+      <select id="f-what" onchange="FOCUSWHAT=this.value"><option value="">Which photos? Choose…</option>
+        ${SPECIES.check?opt('check','Check me ('+SPECIES.check.toLocaleString()+')'):''}
+        <optgroup label="Animals">${sp.map(s=>opt('sp:'+s.en,esc(s.en)+(s.af?' – '+esc(s.af):'')+' ('+s.n.toLocaleString()+')')).join('')}</optgroup>
+        ${oth.length?`<optgroup label="My categories and other photos">${oth.map(([k,n])=>opt('sub:'+k,esc(k)+' ('+n.toLocaleString()+')')).join('')}</optgroup>`:''}
+      </select>
+      <select id="f-year" onchange="FOCUSYEAR=this.value"><option value="">All years</option>${Array.from({length:new Date().getFullYear()-1989},(_,i)=>new Date().getFullYear()-i).map(y=>`<option ${String(y)===FOCUSYEAR?'selected':''}>${y}</option>`).join('')}</select>
+      <button class="btn main" onclick="focusChosen()">Measure the focus</button>
+    </div>
+    <p class="muted small" style="margin:10px 0 0">Or: in <a href="#" onclick="show('find');return false">Find photos</a>, tick the photos you want and click <b>Check focus</b> in the bar at the bottom.
+      Photos measured before are remembered, so a second time is quick.</p></div>
+   <div id="fres"></div>`;
+  if(FOCUSBUSY) watchFocus(); else if(FOCUS.length) drawFocusResults();
+}
+async function focusChosen(){
+  const w=$('#f-what').value; FOCUSWHAT=w; FOCUSYEAR=$('#f-year').value;
+  if(!w){toast('Choose which photos first');return}
+  const qs=w==='check'?'q=check%20me':w.startsWith('sp:')?'species='+encodeURIComponent(w.slice(3)):'sub='+encodeURIComponent(w.slice(4));
+  $('#fres').innerHTML='<div class="loading muted">Finding the photos...</div>';
+  const r=await get('/api/search?'+qs+'&limit=100000');
+  let items=r.items.filter(p=>!FOCUSYEAR||String(p.year)===FOCUSYEAR);
+  if(w==='check') items=items.filter(p=>p.kind==='check');
+  const sel=$('#f-what'); FOCUSTITLE=sel.options[sel.selectedIndex].text.replace(/ \([\d,\s]+\)$/,'')+(FOCUSYEAR?' · '+FOCUSYEAR:'');
+  if(!items.length){$('#fres').innerHTML='<p class="big muted">No photos found for that choice.</p>';return}
+  startFocus(items);
+}
+function focusTicked(){   /* from Find photos: the ticked ones */
+  const items=RESULTS.filter(p=>TICKED.has(p.id)); if(!items.length) return;
+  FOCUSTITLE=`${items.length} ticked photo${items.length===1?'':'s'}`; FOCUSWHAT='';
+  TICKED.clear(); drawTickbar(); show('focus'); startFocus(items);
+}
+async function startFocus(items){
+  FOCUS=items.map(p=>Object.assign({},p,{focus:null,how:''})); FOCUSSHOW=120;
+  const r=await post('/api/focus_start',{ids:FOCUS.map(p=>p.id)});
+  if(r.state==='busy'){alert('The focus of other photos is still being measured. Wait until it is finished (or press Stop), then try again.');}
+  if(r.state==='started'){FOCUSBUSY=true; watchFocus()} else {await loadFocusScores(); drawFocusResults()}
+}
+async function loadFocusScores(){
+  const ids=FOCUS.map(p=>p.id), sc={};
+  for(let i=0;i<ids.length;i+=2000) Object.assign(sc,await post('/api/focus_scores',{ids:ids.slice(i,i+2000)}));
+  FOCUS.forEach(p=>{const s=sc[p.id]; if(s){p.focus=s[0];p.how=s[1];p.box=s[2]||''}});
+}
+async function watchFocus(){
+  if(watchFocus.on) return; watchFocus.on=true;
+  try{
+    while(true){
+      const s=await get('/api/focus_status');
+      if(s.state==='done'||s.state==='none'){
+        FOCUSBUSY=false; await loadFocusScores();
+        if(s.error) alert(s.error);
+        if(TAB==='focus') drawFocusResults();
+        return;
+      }
+      if(TAB==='focus'&&$('#fres')){
+        const pct=s.total?Math.round(100*s.done/s.total):0;
+        $('#fres').innerHTML=`<div class="loading"><p class="big">${s.state==='measuring'?`Measuring the focus: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`:'Starting the animal finder...'}</p>
+          <div class="bar"><div style="width:${pct}%"></div></div>
+          <p class="muted">About 2 photos a second. You can use the other tabs meanwhile.</p>
+          <button class="btn warn" onclick="stopFocus()">Stop (keep what is measured)</button></div>`;
+      }
+      await new Promise(r=>setTimeout(r,1500));
+    }
+  } finally {watchFocus.on=false}
+}
+async function stopFocus(){await post('/api/focus_stop'); toast('Stopping after this photo...')}
+function setBlur(v){BLURBELOW=+v; try{localStorage.setItem('wsBlur',BLURBELOW)}catch(e){} drawFocusResults()}
+function tickBand(bands){RESULTS.forEach((p,i)=>{if(bands.includes(focusBand(p))) TICKED.add(p.id)}); RESULTS.forEach((p,i)=>paintTile(i)); drawTickbar()}
+function drawFocusResults(){
+  const order={blur:0,soft:1,sharp:2,none:3};
+  FOCUS.sort((a,b)=>order[focusBand(a)]-order[focusBand(b)]||(a.focus??999)-(b.focus??999));
+  RESULTS=FOCUS;                      /* the tick boxes and the big view work on these */
+  const n=b=>FOCUS.filter(p=>focusBand(p)===b).length;
+  const less=FOCUS.filter(p=>p.how==='whole').length;
+  let last=null;
+  const tiles=FOCUS.slice(0,FOCUSSHOW).map((p,i)=>{
+    const b=focusBand(p), head=b!==last?`<h3 class="gridhead">${BANDNAME[b]} (${n(b).toLocaleString()})</h3>`:''; last=b;
+    return head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span>
+      <span class="fbadge fb-${b}" title="${p.how==='whole'?'No animal found - the whole photo was measured (less exact)':'Focus of the '+(p.how||'animal')}">${p.focus==null?'–':p.focus}${p.how==='whole'?'*':''}</span>
+      <img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`}).join('');
+  $('#fres').innerHTML=`<p class="big">${FOCUS.length.toLocaleString()} photos &middot; ${esc(FOCUSTITLE)}</p>
+   <div class="stats">
+     <div class="stat" style="border-color:#e3b3a7"><b style="color:#b03a24">${n('blur').toLocaleString()}</b>blurry</div>
+     <div class="stat"><b style="color:#a2740c">${n('soft').toLocaleString()}</b>a bit soft</div>
+     <div class="stat"><b style="color:#4f7a28">${n('sharp').toLocaleString()}</b>sharp</div>
+     ${n('none')?`<div class="stat"><b>${n('none').toLocaleString()}</b>not measured</div>`:''}</div>
+   <div class="sortbar" style="color:var(--ink)">Blurry when the score is below <input type="range" min="10" max="70" value="${BLURBELOW}" oninput="this.nextElementSibling.textContent=this.value" onchange="setBlur(this.value)" style="width:200px"> <b>${BLURBELOW}</b>
+     <span class="muted small" style="margin-left:8px">(0 = very blurry, 100 = very sharp. Too many good photos called blurry? Move it to the left.)</span></div>
+   <div class="row" style="margin-bottom:6px;flex-wrap:wrap">
+     ${n('blur')?`<button class="btn main" onclick="tickBand(['blur'])">Tick all ${n('blur').toLocaleString()} blurry photos</button>`:''}
+     ${n('soft')?`<button class="btn" onclick="tickBand(['blur','soft'])">Tick blurry + a bit soft (${(n('blur')+n('soft')).toLocaleString()})</button>`:''}
+     ${n('none')&&!FOCUSBUSY?`<button class="btn" onclick="startFocus(FOCUS)">Measure the ${n('none').toLocaleString()} that are not measured yet</button>`:''}</div>
+   <p class="muted small">Look at the ticked photos before you delete (click a photo to see it large). Then click <b>Delete</b> in the bar at the bottom - only the copies in your
+     Wildlife Library go to the Trash, your original photos are not touched.${less?` &nbsp;* = no animal found, the whole photo was measured (less exact).`:''}</p>
+   <div class="grid">${tiles}</div>
+   ${FOCUS.length>FOCUSSHOW?`<p style="text-align:center"><button class="btn" id="more" onclick="FOCUSSHOW+=240;drawFocusResults()">Show more (${FOCUSSHOW.toLocaleString()} of ${FOCUS.length.toLocaleString()} shown)</button></p>`:''}`;
+  drawTickbar(); autoMore();
 }
 /* ---------------- years: which folders on the disc are sorted */
 async function drawYears(){
@@ -4086,7 +4460,9 @@ function drawTickbar(){
      <button class="btn" onclick="moveTicked('noanimal')">No animal</button>
      ${catSelect('tickCat')}
      <button class="btn warn" onclick="moveTicked('trash')">Delete</button>
+     <button class="btn plain" id="tb-focus" onclick="focusTicked()" title="Measure if the animal is sharp in the ticked photos">Check focus</button>
      <button class="btn plain" onclick="untickAll()">Untick all</button>`}
+  $('#tb-focus').style.display=TAB==='find'?'':'none';
   $('#tb-n').textContent=`${TICKED.size} photo${TICKED.size===1?'':'s'} ticked.`;
 }
 async function tickCat(v){const t=await catTarget(v); if(t) moveTicked(t)}
@@ -4100,21 +4476,27 @@ async function moveTicked(target){
   if(target==='trash'&&!confirm(`Put these ${n} copies in the Trash?\n\nYour original photos are not touched.`))return;
   if(target==='noanimal') name='No animal'; if(target==='people') name='People';
   $('#tb-n').textContent=`Moving ${n} photos...`;
-  const r=await post('/api/move_many',{ids:[...TICKED],target});
+  const ids=[...TICKED];
+  const r=await post('/api/move_many',{ids,target});
   if(!r.ok){alert(r.message||'Nothing could be moved.');return}
   toast(target==='trash'?`${r.done} photos put in the Trash`:`${r.done} photos moved to ${name.replace(/<[^>]+>/g,'')}`+(r.failed?` (${r.failed} could not)`:''));
   TICKED.clear(); drawTickbar();
   try{CHECK=await get('/api/check'); $('#t-check').textContent=`Check me (${CHECK.length})`}catch(e){}
-  SPECIES=null; if(TAB==='check') drawCheck(); else runSearch(0);
+  if(TAB==='focus'&&target==='trash'){const gone=new Set(ids);FOCUS=FOCUS.filter(p=>!gone.has(p.id))}
+  SPECIES=null; if(TAB==='check') drawCheck(); else if(TAB==='focus') drawFocusResults(); else runSearch(0);
 }
+let CLOSEUP=true;   /* Focus tab: the big view shows the part that was measured */
 function closeView(){VI=-1;$('#view').classList.remove('show')}
 function drawView(){
   const p=RESULTS[VI]; if(!p){closeView();return}
   const v=$('#view'); v.classList.add('show');
-  v.innerHTML=`<div class="pic"><img src="/api/photo/${p.id}?size=big" alt=""></div>
+  const close=p.box&&CLOSEUP;
+  v.innerHTML=`<div class="pic"><img src="/api/photo/${p.id}?size=big${close?'&box='+encodeURIComponent(p.box):''}" alt=""></div>
   <div class="side">
     <div class="row" style="margin:0 0 16px"><button class="btn" onclick="VI=Math.max(0,VI-1);drawView()">&larr;</button><button class="btn" onclick="VI=Math.min(RESULTS.length-1,VI+1);drawView()">&rarr;</button><span class="muted" style="align-self:center">${VI+1} of ${RESULTS.length}</span><button class="btn" style="margin-left:auto" onclick="closeView()">Close &times;</button></div>
     <h2>${both(p.en,p.af)}</h2>
+    ${p.box?`<div class="row" style="margin:0 0 10px"><button class="btn ${CLOSEUP?'main':''}" onclick="CLOSEUP=true;drawView()">Close-up of the ${p.how==='person'?'person':'animal'}</button><button class="btn ${CLOSEUP?'':'main'}" onclick="CLOSEUP=false;drawView()">Whole photo</button></div>`:''}
+    ${p.focus!=null?`<p><span class="fbadge fb-${focusBand(p)}" style="position:static;display:inline-block">${BANDNAME[focusBand(p)]} &middot; focus ${p.focus}</span>${p.how==='whole'?' <span class="muted small">(no animal found - whole photo measured)</span>':''}</p>`:''}
     <p class="muted">${esc(p.group)}${p.kind==='check'?' &middot; in Check me':''}<br>${p.year}${p.folder&&p.folder!=String(p.year)?' &middot; from folder '+esc(p.folder):''}<br>${esc(p.name)}${p.raw.length?' (+'+p.raw.join(', ')+')':''}</p>
     <div class="row"><button class="btn" onclick="post('/api/reveal',{id:${p.id}})">Show in Finder</button><button class="btn" onclick="post('/api/open',{id:${p.id}})">Open</button></div>
     <hr>
@@ -4142,7 +4524,7 @@ async function delView(){
   const p=RESULTS[VI]; const r=await post('/api/delete',{id:p.id}); if(!r.ok){alert(r.message);return}
   toast(r.message); RESULTS.splice(VI,1); CHECK=CHECK.filter(c=>c.id!==p.id);
   if(!RESULTS.length){closeView()} else {VI=Math.min(VI,RESULTS.length-1);drawView()}
-  runSearchKeep();
+  if(TAB==='focus') drawFocusResults(); else runSearchKeep();
 }
 function runSearchKeep(){const n=RESULTS.length; if($('#res')) runSearch(0)}
 /* ---------------- species list */
@@ -4820,6 +5202,20 @@ if __name__ == "__main__":
         except Exception as ex:
             traceback.print_exc()
             (HERE / RECHECK_STATUS).write_text(json.dumps({"state": "done", "summary":
+                f"Something went wrong: {type(ex).__name__}: {ex}"}))
+    elif len(sys.argv) > 1 and sys.argv[1] == "--focus":
+        import fcntl
+        _fc_lock = open(HERE / FOCUS_LOCK, "a")
+        try:
+            fcntl.flock(_fc_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit("The focus is already being measured.")
+        _share_the_mac()
+        try:
+            focus_job()
+        except Exception as ex:
+            traceback.print_exc()
+            (HERE / FOCUS_STATUS).write_text(json.dumps({"state": "done", "error":
                 f"Something went wrong: {type(ex).__name__}: {ex}"}))
     elif len(sys.argv) > 1 and sys.argv[1] == "--add-keywords":
         import fcntl
