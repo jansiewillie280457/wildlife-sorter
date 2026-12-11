@@ -3084,8 +3084,9 @@ class PhotoLibrary:
             e["text"] = plain(" ".join(b for b in bits if b))
         return e["text"]
 
-    def search(self, q="", species="", offset=0, limit=120, sub=""):
-        limit = max(1, min(int(limit), 100000))
+    def search(self, q="", species="", offset=0, limit=120, sub="", year=""):
+        """species '*': all sorted animal photos. year: only that year."""
+        limit = max(1, min(int(limit), 200000))
         words = plain(q).split()
         with self.lock:
             hits = []
@@ -3096,8 +3097,10 @@ class PhotoLibrary:
                     if e["kind"] == "noanimal" and e["sub"] == sub:
                         hits.append(e)
                     continue
+                if year and str(e["year"]) != str(year):
+                    continue
                 if species:
-                    if not e["label"] or e["label"].common != species or e["kind"] != "sorted":
+                    if not e["label"] or e["kind"] != "sorted" or (species != "*" and e["label"].common != species):
                         continue
                 if words:
                     t = self._text(e)
@@ -3517,6 +3520,40 @@ class PhotoLibrary:
                       (no_animal_sub if no_animal_sub != "No animal found" else "No animal"))
             return True, f"Moved to {where}"
 
+    def delete_many(self, ids):
+        """Many copies to the Trash in batches of 100 (one at a time is slow with thousands).
+        -> (done, failed, message)"""
+        todo = []
+        with self.lock:
+            for i in ids:
+                e = self.get(int(i))
+                if e is None:
+                    continue
+                files = [f for f in [e["path"]] + e["companions"] if f.exists()]
+                files += [f.with_suffix(".xmp") for f in files
+                          if f.suffix.lower() in RAW_EXTS and f.with_suffix(".xmp").exists()]
+                todo.append((e, files))
+        done, failed, msg = 0, 0, ""
+        for k in range(0, len(todo), 100):
+            batch = todo[k:k + 100]
+            ok, err = _to_trash([f for _, fs in batch for f in fs])
+            with self.lock:
+                for e, files in batch:
+                    if ok or not any(f.exists() for f in files):
+                        for f in files:
+                            if f.suffix.lower() != ".xmp":
+                                add_correction(self.lib, f, "", None, "deleted")
+                        e["gone"] = True
+                        done += 1
+                    else:
+                        failed += 1
+                folders = {e["path"].parent for e, _ in batch}
+                for d in folders:
+                    self._remove_empty(d)
+            if not ok:
+                msg = "Could not move some to the Trash: " + err
+        return done, failed, msg or "Moved to the Trash (your original photos are still safe)."
+
     def delete(self, i):
         """Put this copy (and its RAW) in the Trash - the original photo is not touched."""
         with self.lock:
@@ -3764,7 +3801,8 @@ def viewer_main():
                     self._send(st)
                 elif u.path == "/api/search":
                     self._send(photos.search(q.get("q", ""), q.get("species", ""), int(q.get("offset", 0)),
-                                             sub=q.get("sub", ""), limit=int(q.get("limit", 120))))
+                                             sub=q.get("sub", ""), limit=int(q.get("limit", 120)),
+                                             year=q.get("year", "")))
                 elif u.path == "/api/focus_status":
                     try:
                         st = json.loads((HERE / FOCUS_STATUS).read_text())
@@ -3824,6 +3862,10 @@ def viewer_main():
                 elif path == "/api/move_many":
                     # ticked photos: all to one animal (or People / No animal), or all to the Trash
                     target, done, failed, last = body.get("target", ""), 0, 0, ""
+                    if target == "trash" and len(body.get("ids", [])) > 1:
+                        done, failed, last = photos.delete_many(body.get("ids", []))
+                        self._send({"ok": done > 0, "done": done, "failed": failed, "message": last})
+                        return
                     for i in body.get("ids", []):
                         try:
                             if target == "trash":
@@ -4129,6 +4171,7 @@ async function drawFocus(){
       (a blurred background is fine). The blurriest photos are shown first, so you can tick them and delete them.</p>
     <div class="row" style="flex-wrap:wrap;align-items:center">
       <select id="f-what" onchange="FOCUSWHAT=this.value"><option value="">Which photos? Choose…</option>
+        ${opt('all','All animals ('+SPECIES.photos.toLocaleString()+')')}
         ${SPECIES.check?opt('check','Check me ('+SPECIES.check.toLocaleString()+')'):''}
         <optgroup label="Animals">${sp.map(s=>opt('sp:'+s.en,esc(s.en)+(s.af?' – '+esc(s.af):'')+' ('+s.n.toLocaleString()+')')).join('')}</optgroup>
         ${oth.length?`<optgroup label="My categories and other photos">${oth.map(([k,n])=>opt('sub:'+k,esc(k)+' ('+n.toLocaleString()+')')).join('')}</optgroup>`:''}
@@ -4144,10 +4187,10 @@ async function drawFocus(){
 async function focusChosen(){
   const w=$('#f-what').value; FOCUSWHAT=w; FOCUSYEAR=$('#f-year').value;
   if(!w){toast('Choose which photos first');return}
-  const qs=w==='check'?'q=check%20me':w.startsWith('sp:')?'species='+encodeURIComponent(w.slice(3)):'sub='+encodeURIComponent(w.slice(4));
+  const qs=w==='all'?'species=*':w==='check'?'q=check%20me':w.startsWith('sp:')?'species='+encodeURIComponent(w.slice(3)):'sub='+encodeURIComponent(w.slice(4));
   $('#fres').innerHTML='<div class="loading muted">Finding the photos...</div>';
-  const r=await get('/api/search?'+qs+'&limit=100000');
-  let items=r.items.filter(p=>!FOCUSYEAR||String(p.year)===FOCUSYEAR);
+  const r=await get('/api/search?'+qs+'&limit=200000&year='+encodeURIComponent(FOCUSYEAR));
+  let items=r.items;
   if(w==='check') items=items.filter(p=>p.kind==='check');
   const sel=$('#f-what'); FOCUSTITLE=sel.options[sel.selectedIndex].text.replace(/ \([\d,\s]+\)$/,'')+(FOCUSYEAR?' · '+FOCUSYEAR:'');
   if(!items.length){$('#fres').innerHTML='<p class="big muted">No photos found for that choice.</p>';return}
@@ -4182,9 +4225,12 @@ async function watchFocus(){
       }
       if(TAB==='focus'&&$('#fres')){
         const pct=s.total?Math.round(100*s.done/s.total):0;
+        const left=Math.max(0,s.total-s.done), mins=Math.ceil(left/2/60);
+        const when=mins<2?'about a minute':mins<90?`about ${mins} minutes`:`about ${Math.round(mins/60*10)/10} hours`;
         $('#fres').innerHTML=`<div class="loading"><p class="big">${s.state==='measuring'?`Measuring the focus: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`:'Starting the animal finder...'}</p>
           <div class="bar"><div style="width:${pct}%"></div></div>
-          <p class="muted">About 2 photos a second. You can use the other tabs meanwhile.</p>
+          <p class="muted">Still ${when} to go. You can use the other tabs meanwhile, or let it run overnight.<br>
+          Photos already measured are remembered: if you stop, the next time it carries on where it stopped.</p>
           <button class="btn warn" onclick="stopFocus()">Stop (keep what is measured)</button></div>`;
       }
       await new Promise(r=>setTimeout(r,1500));
