@@ -2905,7 +2905,7 @@ def start_focus_in_background(lib, paths):
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "28"
+VIEWER_VERSION = "29"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3831,6 +3831,13 @@ def viewer_main():
                     self._send(photos.search(q.get("q", ""), q.get("species", ""), int(q.get("offset", 0)),
                                              sub=q.get("sub", ""), limit=int(q.get("limit", 120)),
                                              year=q.get("year", "")))
+                elif u.path == "/api/copy_status":
+                    try:
+                        st = json.loads(EXPORT_STATUS.read_text())
+                    except Exception:
+                        st = {}
+                    st["busy"] = _lock_held("_exporting.lock")
+                    self._send(st)
                 elif u.path == "/api/focus_status":
                     try:
                         st = json.loads((HERE / FOCUS_STATUS).read_text())
@@ -4194,7 +4201,8 @@ function show(t){
   if(t==='check') drawCheck(); else if(t==='find') drawFind(); else if(t==='years') drawYears(); else if(t==='focus') drawFocus(); else drawSpecies();
 }
 /* ---------------- focus: is the animal sharp? */
-let FOCUS=[], FOCUSWHAT='', FOCUSYEAR='', FOCUSTITLE='', FOCUSBUSY=false, FOCUSSHOW=120;
+let FOCUS=[], FOCUSWHAT='', FOCUSYEAR='', FOCUSTITLE='', FOCUSBUSY=false, FOCUSSHOW=120, FOCUSKEY='';
+let FOCUSBEST=(()=>{try{return localStorage.getItem('wsFocusOrder')!=='worst'}catch(e){return true}})();  /* sharpest first */
 let BLURBELOW=(()=>{try{return +localStorage.getItem('wsBlur2')||50}catch(e){return 50}})();
 const SOFTBAND=20;
 function strictName(v){return v<=40?'Mild':v<=55?'Normal':v<=65?'Strict':'Very strict'}
@@ -4210,13 +4218,13 @@ async function drawFocus(){
     <p class="muted" style="margin:0 0 14px">Choose the photos. The program finds the animal in each photo and measures if <b>the animal</b> is sharp
       (a blurred background is fine). The blurriest photos are shown first, so you can tick them and delete them.</p>
     <div class="row" style="flex-wrap:wrap;align-items:center">
-      <select id="f-what" onchange="FOCUSWHAT=this.value"><option value="">Which photos? Choose…</option>
+      <select id="f-what" onchange="FOCUSWHAT=this.value;pickFocus()"><option value="">Which photos? Choose…</option>
         ${opt('all','All animals ('+SPECIES.photos.toLocaleString()+')')}
         ${SPECIES.check?opt('check','Check me ('+SPECIES.check.toLocaleString()+')'):''}
         <optgroup label="Animals">${sp.map(s=>opt('sp:'+s.en,esc(s.en)+(s.af?' – '+esc(s.af):'')+' ('+s.n.toLocaleString()+')')).join('')}</optgroup>
         ${oth.length?`<optgroup label="My categories and other photos">${oth.map(([k,n])=>opt('sub:'+k,esc(k)+' ('+n.toLocaleString()+')')).join('')}</optgroup>`:''}
       </select>
-      <select id="f-year" onchange="FOCUSYEAR=this.value"><option value="">All years</option>${Array.from({length:new Date().getFullYear()-1989},(_,i)=>new Date().getFullYear()-i).map(y=>`<option ${String(y)===FOCUSYEAR?'selected':''}>${y}</option>`).join('')}</select>
+      <select id="f-year" onchange="FOCUSYEAR=this.value;if(FOCUSWHAT)pickFocus()"><option value="">All years</option>${Array.from({length:new Date().getFullYear()-1989},(_,i)=>new Date().getFullYear()-i).map(y=>`<option ${String(y)===FOCUSYEAR?'selected':''}>${y}</option>`).join('')}</select>
       <button class="btn main" onclick="focusChosen()">Measure the focus</button>
     </div>
     <div class="row" style="flex-wrap:wrap;align-items:center;margin-top:14px">
@@ -4233,6 +4241,7 @@ async function drawFocus(){
       <b>Save the best photos of every animal:</b>
       <input id="f-bestn" type="number" min="1" max="10000" value="${(()=>{try{return +localStorage.getItem('wsBestN')||100}catch(e){return 100}})()}" style="width:80px;font-size:17px;padding:7px;border-radius:8px;border:1px solid #cfc7b5"> per animal
       <button class="btn" onclick="saveBest()">Save to a folder…</button>
+      <span id="f-bestst" class="muted"></span>
     </div>
     <p class="muted small" style="margin:6px 0 0">Copies of the sharpest photos (never the blurry ones) go into a folder you choose: Best photos / Mammals / Lion ...
       Only measured photos count - measure <b>All animals</b> first. Your Wildlife Library stays as it is.</p>
@@ -4240,18 +4249,33 @@ async function drawFocus(){
       Photos measured before are remembered, so a second time is quick.</p></div>
    <div id="fres"></div>`;
   if(FOCUSBUSY) watchFocus(); else if(FOCUS.length) drawFocusResults();
+  get('/api/copy_status').then(s=>{if(s.busy) watchCopy()});
+}
+async function pickFocus(){   /* chose something in the list: show those photos at once (nothing measured yet) */
+  if(FOCUSBUSY){toast('Wait until the measuring is finished (or press Stop)');return}
+  const items=await focusItems(); if(!items) return;
+  FOCUS=items.map(p=>Object.assign({},p,{focus:null,how:''})); FOCUSSHOW=120;
+  await loadFocusScores(); drawFocusResults();
 }
 async function focusChosen(){
+  if(FOCUSBUSY) return;
+  if(FOCUS.length&&FOCUSKEY===FOCUSWHAT+'|'+FOCUSYEAR){startFocus(FOCUS);return}
+  const items=await focusItems(); if(items) startFocus(items);
+}
+function closeFocus(){FOCUS=[];FOCUSKEY='';FOCUSWHAT='';RESULTS=[];TICKED.clear();drawTickbar();drawFocus()}
+function setOrder(best){FOCUSBEST=best;try{localStorage.setItem('wsFocusOrder',best?'best':'worst')}catch(e){} FOCUSSHOW=120;drawFocusResults()}
+async function focusItems(){
   const w=$('#f-what').value; FOCUSWHAT=w; FOCUSYEAR=$('#f-year').value;
-  if(!w){toast('Choose which photos first');return}
+  if(!w){toast('Choose which photos first');return null}
   const qs=w==='all'?'species=*':w==='check'?'q=check%20me':w.startsWith('sp:')?'species='+encodeURIComponent(w.slice(3)):'sub='+encodeURIComponent(w.slice(4));
   $('#fres').innerHTML='<div class="loading muted">Finding the photos...</div>';
   const r=await get('/api/search?'+qs+'&limit=200000&year='+encodeURIComponent(FOCUSYEAR));
   let items=r.items;
   if(w==='check') items=items.filter(p=>p.kind==='check');
   const sel=$('#f-what'); FOCUSTITLE=sel.options[sel.selectedIndex].text.replace(/ \([\d,\s]+\)$/,'')+(FOCUSYEAR?' · '+FOCUSYEAR:'');
-  if(!items.length){$('#fres').innerHTML='<p class="big muted">No photos found for that choice.</p>';return}
-  startFocus(items);
+  FOCUSKEY=w+'|'+FOCUSYEAR;
+  if(!items.length){FOCUS=[];$('#fres').innerHTML='<p class="big muted">No photos found for that choice.</p>';return null}
+  return items;
 }
 function focusTicked(){   /* from Find photos: the ticked ones */
   const items=RESULTS.filter(p=>TICKED.has(p.id)); if(!items.length) return;
@@ -4300,23 +4324,46 @@ async function saveBest(){
   const n=Math.max(1,Math.round(+$('#f-bestn').value||100)); try{localStorage.setItem('wsBestN',n)}catch(e){}
   const r=await post('/api/best_start',{n,blur:BLURBELOW});
   if(!r.ok){alert(r.message);return}
-  toast('A window comes up to choose the folder...');
+  toast('A window comes up to choose the folder (look behind this browser window if you do not see it)...');
+  watchCopy();
+}
+async function watchCopy(){
+  if(watchCopy.on) return; watchCopy.on=true; let seen=false;
+  try{
+    for(let k=0;k<20000;k++){
+      await new Promise(r=>setTimeout(r,2000));
+      const s=await get('/api/copy_status'); const el=$('#f-bestst');
+      if(s.busy){seen=true; if(el) el.innerHTML=`<b>Saving: ${(s.done||0).toLocaleString()} of ${(s.total||0).toLocaleString()} files...</b> You can carry on in the other tabs.`}
+      else if(seen){if(el) el.innerHTML='<b style="color:#4f7a28">Saved.</b> A window shows where (it may be behind this browser window).'; return}
+      else if(k>90) return;     /* no folder chosen */
+    }
+  } finally {watchCopy.on=false}
 }
 function tickBand(bands){RESULTS.forEach((p,i)=>{if(bands.includes(focusBand(p))) TICKED.add(p.id)}); RESULTS.forEach((p,i)=>paintTile(i)); drawTickbar()}
 function drawFocusResults(){
-  const order={blur:0,soft:1,sharp:2,none:3};
-  FOCUS.sort((a,b)=>order[focusBand(a)]-order[focusBand(b)]||(a.focus??999)-(b.focus??999));
+  const order=FOCUSBEST?{sharp:0,soft:1,blur:2,none:3}:{blur:0,soft:1,sharp:2,none:3};
+  FOCUS.sort((a,b)=>order[focusBand(a)]-order[focusBand(b)]||(FOCUSBEST?(b.focus??-1)-(a.focus??-1):(a.focus??999)-(b.focus??999)));
+  const bestN=(()=>{try{return +localStorage.getItem('wsBestN')||100}catch(e){return 100}})();
   RESULTS=FOCUS;                      /* the tick boxes and the big view work on these */
   const n=b=>FOCUS.filter(p=>focusBand(p)===b).length;
   const less=FOCUS.filter(p=>p.how==='whole').length;
   let last=null;
   const tiles=FOCUS.slice(0,FOCUSSHOW).map((p,i)=>{
     const b=focusBand(p), head=b!==last?`<h3 class="gridhead">${BANDNAME[b]} (${n(b).toLocaleString()})</h3>`:''; last=b;
-    return head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span>
+    const line=FOCUSBEST&&i===bestN&&FOCUS[bestN-1]&&focusBand(FOCUS[bestN-1])!=='blur'&&focusBand(FOCUS[bestN-1])!=='none'
+      ?`<h3 class="gridhead" style="color:var(--accent);border-top:3px solid var(--accent);padding-top:8px">The best ${bestN} are above this line - these are the photos "Save to a folder" copies</h3>`:'';
+    return line+head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span>
       <span class="fbadge fb-${b}" title="${p.how==='whole'?'No animal found - the whole photo was measured (less exact)':'Focus of the '+(p.how||'animal')}">${p.focus==null?'–':p.focus}${p.how==='whole'?'*':''}</span>
       <img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`}).join('');
   const sname=strictName(BLURBELOW);
-  $('#fres').innerHTML=`<p class="big">${FOCUS.length.toLocaleString()} photos &middot; ${esc(FOCUSTITLE)} <span class="muted small">&middot; ${esc(sname)} (blurry below ${BLURBELOW}, a bit soft below ${BLURBELOW+SOFTBAND})</span></p>
+  const notm=n('none');
+  $('#fres').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+     <p class="big" style="margin:0">${FOCUS.length.toLocaleString()} photos &middot; ${esc(FOCUSTITLE)} <span class="muted small">&middot; ${esc(sname)} (blurry below ${BLURBELOW}, a bit soft below ${BLURBELOW+SOFTBAND})</span></p>
+     <button class="btn" onclick="closeFocus()" title="Nothing is deleted or changed">Close these photos</button></div>
+   ${notm===FOCUS.length?`<p class="big" style="margin:14px 0">None of these photos is measured yet. Click <b>Measure the focus</b> above (about ${notm<240?'a few minutes':Math.ceil(notm/2/60)+' minutes'}).</p>`:''}
+   <div class="row" style="margin:12px 0 4px;align-items:center"><b>Show:</b>
+     <button class="btn ${FOCUSBEST?'main':''}" onclick="setOrder(true)">Sharpest first (the best)</button>
+     <button class="btn ${FOCUSBEST?'':'main'}" onclick="setOrder(false)">Blurriest first</button></div>
    <div class="stats">
      <div class="stat" style="border-color:#e3b3a7"><b style="color:#b03a24">${n('blur').toLocaleString()}</b>blurry</div>
      <div class="stat"><b style="color:#a2740c">${n('soft').toLocaleString()}</b>a bit soft</div>
