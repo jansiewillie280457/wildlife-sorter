@@ -2904,7 +2904,7 @@ def start_focus_in_background(lib, paths):
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "26"
+VIEWER_VERSION = "27"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -4179,6 +4179,13 @@ async function drawFocus(){
       <select id="f-year" onchange="FOCUSYEAR=this.value"><option value="">All years</option>${Array.from({length:new Date().getFullYear()-1989},(_,i)=>new Date().getFullYear()-i).map(y=>`<option ${String(y)===FOCUSYEAR?'selected':''}>${y}</option>`).join('')}</select>
       <button class="btn main" onclick="focusChosen()">Measure the focus</button>
     </div>
+    <div class="row" style="flex-wrap:wrap;align-items:center;margin-top:12px">
+      <b>How strict?</b>
+      <select id="f-strict" onchange="setBlur(this.value)">${STRICT.map(([v,t])=>`<option value="${v}" ${v===BLURBELOW?'selected':''}>${t}</option>`).join('')}
+        ${STRICT.some(([v])=>v===BLURBELOW)?'':`<option value="${BLURBELOW}" selected>My own: blurry below ${BLURBELOW}</option>`}</select>
+      <span class="muted small">Stricter = more photos are called blurry, only the really sharp ones stay "Sharp".
+        You can change it later too: the photos are sorted again at once, without measuring again.</span>
+    </div>
     <p class="muted small" style="margin:10px 0 0">Or: in <a href="#" onclick="show('find');return false">Find photos</a>, tick the photos you want and click <b>Check focus</b> in the bar at the bottom.
       Photos measured before are remembered, so a second time is quick.</p></div>
    <div id="fres"></div>`;
@@ -4238,7 +4245,8 @@ async function watchFocus(){
   } finally {watchFocus.on=false}
 }
 async function stopFocus(){await post('/api/focus_stop'); toast('Stopping after this photo...')}
-function setBlur(v){BLURBELOW=+v; try{localStorage.setItem('wsBlur',BLURBELOW)}catch(e){} drawFocusResults()}
+const STRICT=[[30,'Mild – only the very blurry'],[38,'Normal'],[50,'Strict'],[60,'Very strict – only the best']];
+function setBlur(v){BLURBELOW=+v; try{localStorage.setItem('wsBlur',BLURBELOW)}catch(e){} if(FOCUS.length&&!FOCUSBUSY) drawFocusResults()}
 function tickBand(bands){RESULTS.forEach((p,i)=>{if(bands.includes(focusBand(p))) TICKED.add(p.id)}); RESULTS.forEach((p,i)=>paintTile(i)); drawTickbar()}
 function drawFocusResults(){
   const order={blur:0,soft:1,sharp:2,none:3};
@@ -4252,14 +4260,13 @@ function drawFocusResults(){
     return head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span>
       <span class="fbadge fb-${b}" title="${p.how==='whole'?'No animal found - the whole photo was measured (less exact)':'Focus of the '+(p.how||'animal')}">${p.focus==null?'–':p.focus}${p.how==='whole'?'*':''}</span>
       <img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`}).join('');
-  $('#fres').innerHTML=`<p class="big">${FOCUS.length.toLocaleString()} photos &middot; ${esc(FOCUSTITLE)}</p>
+  const sname=(STRICT.find(([v])=>v===BLURBELOW)||[0,'own setting'])[1].split(' –')[0];
+  $('#fres').innerHTML=`<p class="big">${FOCUS.length.toLocaleString()} photos &middot; ${esc(FOCUSTITLE)} <span class="muted small">&middot; ${esc(sname)} (blurry below ${BLURBELOW}, a bit soft below ${BLURBELOW+SOFTBAND})</span></p>
    <div class="stats">
      <div class="stat" style="border-color:#e3b3a7"><b style="color:#b03a24">${n('blur').toLocaleString()}</b>blurry</div>
      <div class="stat"><b style="color:#a2740c">${n('soft').toLocaleString()}</b>a bit soft</div>
      <div class="stat"><b style="color:#4f7a28">${n('sharp').toLocaleString()}</b>sharp</div>
      ${n('none')?`<div class="stat"><b>${n('none').toLocaleString()}</b>not measured</div>`:''}</div>
-   <div class="sortbar" style="color:var(--ink)">Blurry when the score is below <input type="range" min="10" max="70" value="${BLURBELOW}" oninput="this.nextElementSibling.textContent=this.value" onchange="setBlur(this.value)" style="width:200px"> <b>${BLURBELOW}</b>
-     <span class="muted small" style="margin-left:8px">(0 = very blurry, 100 = very sharp. Too many good photos called blurry? Move it to the left.)</span></div>
    <div class="row" style="margin-bottom:6px;flex-wrap:wrap">
      ${n('blur')?`<button class="btn main" onclick="tickBand(['blur'])">Tick all ${n('blur').toLocaleString()} blurry photos</button>`:''}
      ${n('soft')?`<button class="btn" onclick="tickBand(['blur','soft'])">Tick blurry + a bit soft (${(n('blur')+n('soft')).toLocaleString()})</button>`:''}
