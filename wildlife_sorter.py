@@ -2716,33 +2716,39 @@ def start_recheck_in_background():
 
 # ============================================================================= focus
 # The Focus tab: is the animal in the photo sharp? MegaDetector finds the animal; only that part
-# of the photo is measured (a blurred background is fine - a blurred animal is not). The close-up
-# is brought to one size first, so a small bird far away and a lion filling the frame are judged
-# the same way. Tested on 30 of Willie's kingfisher photos: blurry ones 16-34, sharp ones 56-100.
-FOCUS_SCORES = "_focus_scores.csv"          # in the library: remembered scores (measured once)
+# of the photo is measured (a blurred background is fine - a blurred animal is not). See _focus_raw.
+FOCUS_SCORES = "_focus_scores2.csv"         # in the library: remembered scores (version 2 of the measure)
 FOCUS_FIELDS = ["copy", "mtime", "score", "how", "box"]
 FOCUS_JOB = "_focus_job.json"
 FOCUS_STATUS = "_focus_status.json"
 FOCUS_STOP = "_focus_stop"
 FOCUS_LOCK = "_focus.lock"
+BEST_JOB = "_best_job.json"
+BEST_MARK = ".wildlife-sorter-best"
 
 
-def _focus_raw(gray, size=420):
-    """gray: PIL 'L' image of the part to judge -> about 0.15 (very blurry) to 0.65 (very sharp).
-    How much of the fine detail disappears when the picture is blurred on purpose: a sharp picture
-    loses a lot, a blurry one hardly changes. Does not depend on how bright or busy the photo is."""
+def _focus_raw(gray, cap=1000):
+    """gray: PIL 'L' image of the animal (from a ~3000 px photo) -> about 0.45 (blurry) to 0.85 (sharp).
+    How much fine detail disappears when the picture is blurred on purpose: a sharp picture loses a
+    lot, a blurry one hardly changes - whatever the brightness or contrast.
+    Version 2 (12 Dec): tested on 39 of Willie's lions + 30 kingfishers. A median filter first takes
+    away grain (night photos looked 'sharp'); a big animal is made at most 1000 px (version 1 made
+    every animal 420 px: a lion filling the photo became 5x smaller and every lion looked sharp)."""
     import numpy as np
     from PIL import Image, ImageFilter
-    c = gray.filter(ImageFilter.GaussianBlur(0.6))          # take away grain / JPEG noise
-    s = size / max(c.size)
-    c = c.resize((max(8, round(c.width * s)), max(8, round(c.height * s))), Image.BILINEAR)
+    c = gray.filter(ImageFilter.MedianFilter(3))
+    s = cap / max(c.size)
+    if s < 1:
+        c = c.resize((max(8, round(c.width * s)), max(8, round(c.height * s))), Image.BOX)
     a = np.asarray(c, dtype=np.float32)
-    n = 5
+    n = 9
     parts = []
     for axis in (0, 1):
+        L = a.shape[axis]
+        if L <= n + 2:
+            return 0.0
         cs = np.cumsum(a, axis=axis, dtype=np.float32)
         cs = np.concatenate([np.zeros_like(cs.take([0], axis=axis)), cs], axis=axis)
-        L = a.shape[axis]
         b = (cs.take(range(n, L + 1), axis=axis) - cs.take(range(0, L + 1 - n), axis=axis)) / n
         a2 = a.take(range(n // 2, n // 2 + b.shape[axis]), axis=axis)
         d = np.abs(np.diff(a2, axis=axis))
@@ -2750,23 +2756,21 @@ def _focus_raw(gray, size=420):
         parts.append((d, v))
     H = min(parts[0][0].shape[0], parts[1][0].shape[0])
     W = min(parts[0][0].shape[1], parts[1][0].shape[1])
-    t = max(8, max(H, W) // 6)
+    t = min(48, H, W)
     ny, nx = max(1, H // t), max(1, W // t)
-    if H < t or W < t:
-        return 0.0
 
     def tiles(x):
         return x[:ny * t, :nx * t].reshape(ny, t, nx, t).sum(axis=(1, 3))
     (dV, vV), (dH, vH) = [(tiles(d[:H, :W]), tiles(v[:H, :W])) for d, v in parts]
-    sharp = np.minimum(vV / (dV + 1e-3), vH / (dH + 1e-3))   # both ways: movement blur counts too
-    edge = (dV + dH) / (t * t)
-    ok = edge >= max(3.0, 0.5 * edge.max())                    # only the parts with detail (eye, feathers)
+    sharp = np.minimum(vV / (dV + 1e-3), vH / (dH + 1e-3)).ravel()   # both ways: movement blur counts
+    edge = ((dV + dH) / (t * t)).ravel()
+    ok = edge >= max(2.0, 0.35 * edge.max())                # only the parts with detail (eye, mane, fur)
     vals = np.sort(sharp[ok])[::-1]
     return float(vals[:3].mean()) if len(vals) else 0.0
 
 
 def focus_percent(raw):
-    return int(round(min(1.0, max(0.0, (raw - 0.15) / 0.45)) * 100))
+    return int(round(min(1.0, max(0.0, (raw - 0.45) / 0.40)) * 100))
 
 
 def measure_focus(path, detector):
@@ -2796,14 +2800,11 @@ def measure_focus(path, detector):
     W, H = big.size
     if box:
         x, y, w, h = box
-        px, py = w * 0.1, h * 0.1
-        part = big.crop((int(max(0, (x - px) * W)), int(max(0, (y - py) * H)),
-                         int(min(W, (x + w + px) * W)), int(min(H, (y + h + py) * H))))
+        part = big.crop((int(max(0, x * W)), int(max(0, y * H)),
+                         int(min(W, (x + w) * W)), int(min(H, (y + h) * H))))
         if min(part.size) >= 24:
             return focus_percent(_focus_raw(part)), how, ";".join(f"{v:.4f}" for v in box)
-    whole = big.copy()
-    whole.thumbnail((1400, 1400))
-    return focus_percent(_focus_raw(whole, 1000)), "whole", ""
+    return focus_percent(_focus_raw(big, 1000)), "whole", ""
 
 
 def read_focus_scores(lib):
@@ -2904,7 +2905,7 @@ def start_focus_in_background(lib, paths):
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "27"
+VIEWER_VERSION = "28"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3150,6 +3151,33 @@ class PhotoLibrary:
             if r and abs(r[0] - e["mtime"]) < 2:
                 out[str(e["id"])] = [r[1], r[2], r[3]]
         return out
+
+    def best_plan(self, n, blur):
+        """-> (jobs [(file, place in the copy)], animals, photos, not measured): the n sharpest photos
+        of every animal; never one under the 'blurry' line."""
+        p = self.lib / FOCUS_SCORES
+        scores = read_focus_scores(self.lib) if p.exists() else {}
+        groups, missing = {}, 0
+        with self.lock:
+            for e in self.entries:
+                if e.get("gone") or e["kind"] != "sorted" or not e["label"]:
+                    continue
+                r = scores.get(_focus_key(self.lib, e["path"]))
+                if not r or abs(r[0] - e["mtime"]) >= 2:
+                    missing += 1
+                    continue
+                if r[1] < blur:
+                    continue
+                groups.setdefault((e["label"].group, e["path"].parent.name), []).append((r[1], e))
+        jobs, photos = [], 0
+        for (group, folder), items in sorted(groups.items()):
+            items.sort(key=lambda t: -t[0])
+            for score, e in items[:n]:
+                photos += 1
+                for f in [e["path"]] + e["companions"]:
+                    if f.exists():
+                        jobs.append((str(f), str(Path(group) / folder / f.name)))
+        return jobs, len(groups), photos, missing
 
     def focus_start(self, ids):
         known = self.focus_scores(ids)
@@ -3900,6 +3928,17 @@ def viewer_main():
                 elif path == "/api/focus_start":
                     what, n = photos.focus_start(body.get("ids", []))
                     self._send({"ok": True, "state": what, "todo": n})
+                elif path == "/api/best_start":
+                    n, blur = int(body.get("n", 100)), int(body.get("blur", 50))
+                    jobs, animals, nphotos, missing = photos.best_plan(n, blur)
+                    if not jobs:
+                        self._send({"ok": False, "message": "There are no measured sharp photos yet.\n\n"
+                                    "First choose All animals and click Measure the focus."})
+                    else:
+                        (HERE / BEST_JOB).write_text(json.dumps({"n": n, "jobs": jobs, "animals": animals,
+                                                                "photos": nphotos, "missing": missing}))
+                        start_home_in_background("best")
+                        self._send({"ok": True})
                 elif path == "/api/focus_stop":
                     try:
                         (HERE / FOCUS_STOP).write_text("stop")
@@ -4156,8 +4195,9 @@ function show(t){
 }
 /* ---------------- focus: is the animal sharp? */
 let FOCUS=[], FOCUSWHAT='', FOCUSYEAR='', FOCUSTITLE='', FOCUSBUSY=false, FOCUSSHOW=120;
-let BLURBELOW=(()=>{try{return +localStorage.getItem('wsBlur')||38}catch(e){return 38}})();
-const SOFTBAND=18;
+let BLURBELOW=(()=>{try{return +localStorage.getItem('wsBlur2')||50}catch(e){return 50}})();
+const SOFTBAND=20;
+function strictName(v){return v<=40?'Mild':v<=55?'Normal':v<=65?'Strict':'Very strict'}
 function focusBand(p){if(p.focus==null) return 'none'; return p.focus<BLURBELOW?'blur':p.focus<BLURBELOW+SOFTBAND?'soft':'sharp'}
 const BANDNAME={blur:'Blurry',soft:'A bit soft',sharp:'Sharp',none:'Not measured'};
 async function drawFocus(){
@@ -4179,13 +4219,23 @@ async function drawFocus(){
       <select id="f-year" onchange="FOCUSYEAR=this.value"><option value="">All years</option>${Array.from({length:new Date().getFullYear()-1989},(_,i)=>new Date().getFullYear()-i).map(y=>`<option ${String(y)===FOCUSYEAR?'selected':''}>${y}</option>`).join('')}</select>
       <button class="btn main" onclick="focusChosen()">Measure the focus</button>
     </div>
-    <div class="row" style="flex-wrap:wrap;align-items:center;margin-top:12px">
+    <div class="row" style="flex-wrap:wrap;align-items:center;margin-top:14px">
       <b>How strict?</b>
-      <select id="f-strict" onchange="setBlur(this.value)">${STRICT.map(([v,t])=>`<option value="${v}" ${v===BLURBELOW?'selected':''}>${t}</option>`).join('')}
-        ${STRICT.some(([v])=>v===BLURBELOW)?'':`<option value="${BLURBELOW}" selected>My own: blurry below ${BLURBELOW}</option>`}</select>
-      <span class="muted small">Stricter = more photos are called blurry, only the really sharp ones stay "Sharp".
-        You can change it later too: the photos are sorted again at once, without measuring again.</span>
+      <span class="muted">Mild</span>
+      <input id="f-strict" type="range" min="20" max="80" value="${BLURBELOW}" style="width:260px"
+        oninput="$('#f-sv').textContent=strictName(+this.value)+' (blurry below '+this.value+')'" onchange="setBlur(this.value)">
+      <span class="muted">Very strict</span>
+      <b id="f-sv">${strictName(BLURBELOW)} (blurry below ${BLURBELOW})</b>
     </div>
+    <p class="muted small" style="margin:6px 0 0">Slide to the right = stricter: more photos are called blurry, only the really sharp ones stay "Sharp".
+      You can also slide it after measuring: the photos are sorted again at once.</p>
+    <div class="row" style="flex-wrap:wrap;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+      <b>Save the best photos of every animal:</b>
+      <input id="f-bestn" type="number" min="1" max="10000" value="${(()=>{try{return +localStorage.getItem('wsBestN')||100}catch(e){return 100}})()}" style="width:80px;font-size:17px;padding:7px;border-radius:8px;border:1px solid #cfc7b5"> per animal
+      <button class="btn" onclick="saveBest()">Save to a folder…</button>
+    </div>
+    <p class="muted small" style="margin:6px 0 0">Copies of the sharpest photos (never the blurry ones) go into a folder you choose: Best photos / Mammals / Lion ...
+      Only measured photos count - measure <b>All animals</b> first. Your Wildlife Library stays as it is.</p>
     <p class="muted small" style="margin:10px 0 0">Or: in <a href="#" onclick="show('find');return false">Find photos</a>, tick the photos you want and click <b>Check focus</b> in the bar at the bottom.
       Photos measured before are remembered, so a second time is quick.</p></div>
    <div id="fres"></div>`;
@@ -4245,8 +4295,13 @@ async function watchFocus(){
   } finally {watchFocus.on=false}
 }
 async function stopFocus(){await post('/api/focus_stop'); toast('Stopping after this photo...')}
-const STRICT=[[30,'Mild – only the very blurry'],[38,'Normal'],[50,'Strict'],[60,'Very strict – only the best']];
-function setBlur(v){BLURBELOW=+v; try{localStorage.setItem('wsBlur',BLURBELOW)}catch(e){} if(FOCUS.length&&!FOCUSBUSY) drawFocusResults()}
+function setBlur(v){BLURBELOW=+v; try{localStorage.setItem('wsBlur2',BLURBELOW)}catch(e){} if(FOCUS.length&&!FOCUSBUSY) drawFocusResults()}
+async function saveBest(){
+  const n=Math.max(1,Math.round(+$('#f-bestn').value||100)); try{localStorage.setItem('wsBestN',n)}catch(e){}
+  const r=await post('/api/best_start',{n,blur:BLURBELOW});
+  if(!r.ok){alert(r.message);return}
+  toast('A window comes up to choose the folder...');
+}
 function tickBand(bands){RESULTS.forEach((p,i)=>{if(bands.includes(focusBand(p))) TICKED.add(p.id)}); RESULTS.forEach((p,i)=>paintTile(i)); drawTickbar()}
 function drawFocusResults(){
   const order={blur:0,soft:1,sharp:2,none:3};
@@ -4260,7 +4315,7 @@ function drawFocusResults(){
     return head+`<div class="tile ${TICKED.has(p.id)?'ticked':''}" id="tile${i}" onclick="openView(${i})"><span class="tick" onclick="tick(event,${i})">${TICKED.has(p.id)?'&#10003;':''}</span>
       <span class="fbadge fb-${b}" title="${p.how==='whole'?'No animal found - the whole photo was measured (less exact)':'Focus of the '+(p.how||'animal')}">${p.focus==null?'–':p.focus}${p.how==='whole'?'*':''}</span>
       <img loading="lazy" src="/api/photo/${p.id}?size=thumb" alt=""><div>${both(p.en,p.af)}<br><span class="muted">${p.folder&&p.folder!=String(p.year)?p.year+' &middot; '+esc(p.folder):(p.year||esc(p.name))}</span></div></div>`}).join('');
-  const sname=(STRICT.find(([v])=>v===BLURBELOW)||[0,'own setting'])[1].split(' –')[0];
+  const sname=strictName(BLURBELOW);
   $('#fres').innerHTML=`<p class="big">${FOCUS.length.toLocaleString()} photos &middot; ${esc(FOCUSTITLE)} <span class="muted small">&middot; ${esc(sname)} (blurry below ${BLURBELOW}, a bit soft below ${BLURBELOW+SOFTBAND})</span></p>
    <div class="stats">
      <div class="stat" style="border-color:#e3b3a7"><b style="color:#b03a24">${n('blur').toLocaleString()}</b>blurry</div>
@@ -4788,6 +4843,9 @@ def home_main(what="home"):
         if what == "export":
             export_flow()
             return
+        if what == "best":
+            best_flow()
+            return
         if _sorting_running() and what != "home-now":
             if _busy_window() != "home":
                 return
@@ -5156,7 +5214,7 @@ def _export_extras(dest, jobs):
     out = []
     for root, _, files in os.walk(dest):
         for f in files:
-            if f in (".DS_Store", EXPORT_MARK) or f.startswith("._") or f.endswith(".copying"):
+            if f in (".DS_Store", EXPORT_MARK, BEST_MARK) or f.startswith("._") or f.endswith(".copying"):
                 continue
             p = Path(root) / f
             if str(p) not in want:
@@ -5164,7 +5222,52 @@ def _export_extras(dest, jobs):
     return out
 
 
-def export_copy(jobs, dest, extra=()):
+def best_flow():
+    """Save the best photos of every animal (Focus tab): copies into a folder Willie chooses."""
+    try:
+        job = json.loads((HERE / BEST_JOB).read_text())
+    except Exception:
+        return
+    settings = _load_settings()
+    lib = settings.get("library") or ""
+    n = job["n"]
+    name = f"Best {n} photos"
+    text = (f"Save the best photos of every animal?\n\n{job['photos']:,} photos of {job['animals']:,} "
+            f"animals (at most {n} of each, the sharpest first - never a blurry one).\n\n"
+            f"You get one folder \"{name}\" with a folder for every animal. "
+            "Your Wildlife Library stays as it is.")
+    if job.get("missing"):
+        text += (f"\n\nNote: {job['missing']:,} photos are not measured yet, so they are left out. "
+                 "To include them: Focus tab - All animals - Measure the focus, then save again.")
+    if ask(text, ["Cancel", "Choose folder"], "Choose folder", "Cancel") != "Choose folder":
+        return
+    picked = _choose_folders("Choose where to put the folder \"" + name + "\"", multiple=False)
+    if not picked:
+        return
+    dest = Path(picked[0]) / name
+    try:
+        if lib and (Path(lib).resolve() in dest.resolve().parents or dest.resolve() == Path(lib).resolve()):
+            tell("Please choose a place outside your Wildlife Library.")
+            return
+    except OSError:
+        pass
+    jobs = [(Path(a), dest / b) for a, b in job["jobs"]]
+    size = sum(a.stat().st_size for a, _ in jobs if a.exists())
+    free = shutil.disk_usage(Path(picked[0])).free
+    if free < size * 1.02 + 200e6:
+        tell(f"There is not enough room there.\n\nThe photos need {_gb(size)}, but there is only {_gb(free)} free.")
+        return
+    # saved before? then photos that are no longer among the best go to the Trash, so it stays up to date
+    extra = _export_extras(dest, jobs) if (dest / BEST_MARK).exists() else []
+    if extra:
+        if ask(f"This folder was made before. {len(extra):,} files in it are no longer among the best "
+               "(or were deleted). They go to the Trash, so the folder has only the best.",
+               ["Cancel", "OK"], "OK", "Cancel") != "OK":
+            return
+    export_copy(jobs, dest, extra, mark=BEST_MARK, what="best photos")
+
+
+def export_copy(jobs, dest, extra=(), mark=None, what=None):
     import fcntl
     lock = open(HERE / "_exporting.lock", "a")
     try:
@@ -5199,7 +5302,7 @@ def export_copy(jobs, dest, extra=()):
             status(state="copying", done=k)
     try:
         dest.mkdir(parents=True, exist_ok=True)
-        (dest / EXPORT_MARK).write_text("Made by Wildlife Sorter - Copy to another disc\n")
+        (dest / (mark or EXPORT_MARK)).write_text("Made by Wildlife Sorter\n")
     except OSError:
         pass
     trashed = 0
@@ -5227,10 +5330,10 @@ def export_copy(jobs, dest, extra=()):
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if problems:
         msg = (f"The copy did not finish ({len(problems)} problems - is the disc full, or was it "
-               "disconnected?).\n\nChoose Copy to another disc again and it carries on where it stopped.\n\n"
-               + "\n".join(problems[:5]))
+               "disconnected?).\n\n" + ("Save the best photos again" if what else "Choose Copy to another disc again")
+               + " and it carries on where it stopped.\n\n" + "\n".join(problems[:5]))
     else:
-        msg = (f"Finished! Your sorted photos are copied to:\n{dest}\n\n"
+        msg = (f"Finished! Your {what or 'sorted photos'} are copied to:\n{dest}\n\n"
                f"{copied:,} files copied" + (" (the others were there already)." if copied < total else ".")
                + (f"\n{trashed:,} files that are no longer in your library went to the Trash of that disc."
                   if trashed else ""))
