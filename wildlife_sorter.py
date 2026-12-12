@@ -4216,7 +4216,7 @@ async function drawFocus(){
   $('#main').innerHTML=`<div class="focuspick">
     <h2 style="margin:0 0 4px">Check the focus</h2>
     <p class="muted" style="margin:0 0 14px">Choose the photos. The program finds the animal in each photo and measures if <b>the animal</b> is sharp
-      (a blurred background is fine). The blurriest photos are shown first, so you can tick them and delete them.</p>
+      (a blurred background is fine). You see the sharpest photos first. Nothing happens to your photos unless you tick them and click Delete.</p>
     <div class="row" style="flex-wrap:wrap;align-items:center">
       <select id="f-what" onchange="FOCUSWHAT=this.value;pickFocus()"><option value="">Which photos? Choose…</option>
         ${opt('all','All animals ('+SPECIES.photos.toLocaleString()+')')}
