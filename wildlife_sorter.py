@@ -2905,7 +2905,7 @@ def start_focus_in_background(lib, paths):
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "29"
+VIEWER_VERSION = "30"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3150,6 +3150,34 @@ class PhotoLibrary:
             r = self._focus_cache.get(_focus_key(self.lib, e["path"]))
             if r and abs(r[0] - e["mtime"]) < 2:
                 out[str(e["id"])] = [r[1], r[2], r[3]]
+        return out
+
+    def showcase(self, n=6):
+        """Some of the sharpest photos for the main page: a different set each time, one per animal."""
+        import random
+        scores = read_focus_scores(self.lib) if (self.lib / FOCUS_SCORES).exists() else {}
+        if not scores:
+            return []
+        per = {}
+        with self.lock:
+            for e in self.entries:
+                if e.get("gone") or e["kind"] != "sorted" or not e["label"]:
+                    continue
+                r = scores.get(_focus_key(self.lib, e["path"]))
+                if r and abs(r[0] - e["mtime"]) < 2 and r[1] >= 80 and r[2] == "animal":
+                    per.setdefault(e["label"].common, []).append((r[1], e))
+        animals = list(per)
+        random.shuffle(animals)
+        out, used = [], set()
+        for a in animals[:n]:
+            best = sorted(per[a], key=lambda t: -t[0])[:30]          # among the 30 sharpest of that animal
+            e = random.choice(best)[1]
+            out.append(self.entry_json(e))
+            used.add(e["id"])
+        pool = [e for v in per.values() for _, e in v if e["id"] not in used]
+        random.shuffle(pool)
+        for e in pool[:max(0, n - len(out))]:                     # few animals measured: more of each
+            out.append(self.entry_json(e))
         return out
 
     def best_plan(self, n, blur):
@@ -3723,6 +3751,88 @@ def sort_is_busy():
         return False
 
 
+class NoLibrary(Exception):
+    pass
+
+
+class _LibBox:
+    """The Wildlife Library for the page - or none yet (nothing sorted, or the disc is not connected).
+    Opened (and read) as soon as it is there."""
+    def __init__(self):
+        self.lib_obj, self._path = None, None
+        self._lock = threading.Lock()
+
+    def try_open(self, again=False):
+        with self._lock:                # two page requests at the same moment must not open it twice
+            return self._try_open(again)
+
+    def _try_open(self, again):
+        lib = _load_settings().get("library")
+        if not lib or not Path(lib).is_dir() or is_moving():
+            if self.lib_obj is not None and not Path(self.lib_obj.lib).is_dir():
+                self.lib_obj = None                         # the disc was disconnected
+            return self.lib_obj is not None
+        if self.lib_obj is None or str(self._path) != str(lib):
+            self.lib_obj, self._path = PhotoLibrary(lib), lib
+            if not again:
+                threading.Thread(target=self.lib_obj.scan, daemon=True).start()
+        return True
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if self.lib_obj is None:
+            raise NoLibrary()
+        return getattr(self.lib_obj, name)
+
+
+def sort_status():
+    """For the 'Sort the photos' tab: busy, how far, or what the last sorting said."""
+    running = _sorting_running()
+    text = _read_status(str(HERE / "_run_status.txt"))
+    out = {"running": running, "moving": is_moving(), "choosing": _CHOOSING[0]}
+    lib = _load_settings().get("library") or ""
+    out["place"] = _place_text(lib)
+    words = text.split()
+    if running:
+        if len(words) >= 3 and words[0] == "RUN":
+            out.update(state="run", done=int(words[1]) if words[1].isdigit() else 0,
+                       total=int(words[2]) if words[2].isdigit() else 0,
+                       left="" if words[3:4] == ["merging"] else " ".join(words[3:5]))
+        elif words and words[0] in ("LOADING", "FINDING"):
+            out["state"] = words[0].lower()
+        else:
+            out["state"] = "busy"
+    elif text.startswith("FINISHED"):
+        shown = [ln for ln in text.strip().split("\n")[1:] if not ln.startswith("OPEN ")]
+        out["state"] = "finished"
+        out["summary"] = "\n".join(shown)[:3000]
+        try:
+            out["when"] = (HERE / "_run_status.txt").stat().st_mtime
+        except OSError:
+            pass
+    else:
+        out["state"] = "idle"
+    return out
+
+
+_CHOOSING = [False]
+
+
+def _choose_and_sort():
+    """'Choose folders to sort' on the page: the Mac's folder window, then the sorting program
+    (which asks its own questions, as when folders are dropped on the app)."""
+    if _CHOOSING[0]:
+        return
+    _CHOOSING[0] = True
+    try:
+        folders = _choose_folders("Choose the folder(s) of photos to sort")
+    finally:
+        _CHOOSING[0] = False
+    if folders:
+        _start_sorting(folders)
+
+
 def viewer_main():
     import http.server
     import urllib.parse
@@ -3738,16 +3848,6 @@ def viewer_main():
         tell("Your sorted photos are being moved to another disc right now.\n\n"
              "Double-click Wildlife Sorter to see how far it is.")
         return
-    lib = _load_settings().get("library")
-    if not lib or not Path(lib).is_dir():
-        if lib:
-            tell(f"Your sorted photos are kept on {_drive_label(lib)}:\n{lib}\n\nbut that disc cannot be "
-                 "found. Please connect it and try again.")
-        else:
-            tell("There are no sorted photos yet.\n\nSort a folder of photos first - "
-                 "the Wildlife Library is made then.")
-        return
-
     # already open? then just show it again
     for port in range(VIEWER_PORT, VIEWER_PORT + 10):
         try:
@@ -3764,7 +3864,8 @@ def viewer_main():
         except Exception:
             pass
 
-    photos = PhotoLibrary(lib)
+    photos = _LibBox()            # the main page also works without sorted photos (disc not connected...)
+    photos.try_open()
     last_seen = [time.time()]
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -3795,8 +3896,17 @@ def viewer_main():
                 elif u.path == "/api/hello":
                     self._send(f"wildlife {VIEWER_VERSION}".encode(), "text/plain")
                 elif u.path == "/api/status":
-                    self._send({"ready": photos.ready, "scanned": photos.scanned, "lib": str(photos.lib),
-                                "drive": _drive_of(photos.lib) or "this Mac"})
+                    if not photos.try_open():
+                        lib = _load_settings().get("library") or ""
+                        self._send({"nolib": True, "lib": lib, "text": _place_text(lib),
+                                    "moving": is_moving()})
+                    else:
+                        self._send({"ready": photos.ready, "scanned": photos.scanned, "lib": str(photos.lib),
+                                    "drive": _drive_of(photos.lib) or "this Mac"})
+                elif u.path == "/api/sort_status":
+                    self._send(sort_status())
+                elif u.path == "/api/showcase":
+                    self._send(photos.showcase(int(q.get("n", 6))) if photos.try_open() and photos.ready else [])
                 elif u.path == "/api/labels":
                     self._send(photos.all_labels())
                 elif u.path == "/api/categories":
@@ -3856,6 +3966,8 @@ def viewer_main():
                         self._send(data, ctype)
                 else:
                     self._send({"error": "not found"}, code=404)
+            except NoLibrary:
+                self._send({"error": "nolib"}, code=409)
             except Exception as ex:
                 self._send({"error": f"{type(ex).__name__}: {ex}"}, code=500)
 
@@ -3966,14 +4078,27 @@ def viewer_main():
                         threading.Thread(target=make_sure, daemon=True).start()
                     except OSError as ex:
                         self._send({"ok": False, "message": str(ex)})
+                elif path == "/api/sort_choose":
+                    if is_moving():
+                        self._send({"ok": False, "message": "Your sorted photos are being moved to another "
+                                    "disc right now. Please sort when the move has finished."})
+                    else:
+                        threading.Thread(target=_choose_and_sort, daemon=True).start()
+                        self._send({"ok": True})
+                elif path == "/api/sort_stop":
+                    subprocess.run(["pkill", "-TERM", "-f", "wildlife_sorter[.]py --app2"])
+                    self._send({"ok": True})
                 elif path == "/api/refresh":
-                    threading.Thread(target=photos.scan, daemon=True).start()
+                    if photos.try_open(again=True):
+                        threading.Thread(target=photos.scan, daemon=True).start()
                     self._send({"ok": True})
                 elif path == "/api/quit":
                     self._send({"ok": True})
                     threading.Thread(target=server.shutdown, daemon=True).start()
                 else:
                     self._send({"error": "not found"}, code=404)
+            except NoLibrary:
+                self._send({"ok": False, "message": "Your sorted photos cannot be found (is the disc connected?)."})
             except Exception as ex:
                 self._send({"ok": False, "message": f"Something went wrong: {type(ex).__name__}: {ex}"})
 
@@ -3988,7 +4113,6 @@ def viewer_main():
         tell("The library window could not be started (no free port). Please restart the Mac and try again.")
         return
     server.daemon_threads = True
-    threading.Thread(target=photos.scan, daemon=True).start()
 
     def watchdog():                 # stop by itself when the browser page has been closed for a while
         while True:
@@ -4005,19 +4129,32 @@ def viewer_main():
     try:
         server.serve_forever()
     finally:
-        if photos.exif:
-            photos.exif.close()
+        if photos.lib_obj is not None and photos.lib_obj.exif:
+            photos.lib_obj.exif.close()
 
 
 VIEWER_HTML = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wildlife Library</title>
+<title>Wildlife Sorter</title>
 <style>
 :root{--bg:#f6f3ec;--card:#fff;--ink:#2b2a26;--soft:#6f6a5f;--line:#e2dccf;--accent:#5b6e3a;--accent2:#47592b;--warn:#a2462e}
 *{box-sizing:border-box}
 body{margin:0;font:17px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;background:var(--bg);color:var(--ink)}
-header{display:flex;align-items:center;gap:24px;padding:14px 28px;background:#2f3a22;color:#f3efe4;position:sticky;top:0;z-index:5}
+header{background:#2f3a22;color:#f3efe4;position:sticky;top:0;z-index:5}
+.hrow{display:flex;align-items:center;gap:24px;padding:12px 28px}
+.hrow2{background:#3e4b2d;padding:8px 28px}
+.mainnav{display:flex;gap:10px}
+.mainnav button{background:transparent;color:#f3efe4;border:2px solid #6b7a52;padding:10px 22px;border-radius:10px;font-size:19px;font-weight:600;cursor:pointer}
+.mainnav button.on{background:#f3efe4;color:#2f3a22;border-color:#f3efe4}
+.showcase{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:22px}
+.showcase figure{margin:0;position:relative;border-radius:12px;overflow:hidden;background:#ddd6c5;aspect-ratio:3/2;cursor:pointer}
+.showcase img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s}
+.showcase figure:hover img{transform:scale(1.03)}
+.showcase figcaption{position:absolute;left:0;right:0;bottom:0;padding:22px 14px 9px;color:#fff;font-size:16px;background:linear-gradient(transparent,rgba(0,0,0,.65))}
+.sortcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 26px;margin-bottom:18px}
+.sortcard h2{margin:0 0 6px}
+.btn.bigbtn{font-size:20px;padding:14px 28px;border-radius:12px}
 header h1{font-size:21px;margin:0;font-weight:650;letter-spacing:.2px}
 nav{display:flex;gap:6px}
 nav button{background:transparent;color:#e6e0cf;border:0;padding:9px 16px;border-radius:8px;font-size:17px;cursor:pointer}
@@ -4113,7 +4250,15 @@ td.sci{font-style:italic;color:var(--soft)}
 #newanimal input,#newanimal select{margin-top:4px;font-size:17px;padding:9px 11px;border:1px solid #cfc7b5;border-radius:8px;width:100%;color:var(--ink);background:#fff}
 </style></head><body>
 <header>
-  <h1>Wildlife Library</h1>
+ <div class="hrow">
+  <h1>Wildlife Sorter</h1>
+  <div class="mainnav">
+    <button id="m-sort" onclick="showMain('sort')">1. Sort the photos</button>
+    <button id="m-sorted" onclick="showMain('sorted')">2. Sorted Photos</button>
+  </div>
+  <div class="right"><span id="place" class="place"></span></div>
+ </div>
+ <div class="hrow hrow2" id="subbar" style="display:none">
   <nav>
     <button id="t-check" onclick="CHECKMODE='grid';show('check')">Check me</button>
     <button id="t-find" onclick="show('find')">Find photos</button>
@@ -4122,14 +4267,13 @@ td.sci{font-style:italic;color:var(--soft)}
     <button id="t-focus" onclick="show('focus')">Focus</button>
   </nav>
   <div class="right">
-    <span id="place" class="place"></span>
     <button class="btn" onclick="exportCopy()" title="A neat copy of your sorted photos on another disc">Copy to another disc</button>
     <button class="btn" onclick="changePlace()" title="Move your sorted photos to another disc">Move to another disc</button>
     <button class="btn" onclick="refresh()" title="Read the library again (after sorting more photos)">Refresh</button>
-    <button class="btn" onclick="goHome()">Home</button>
   </div>
+ </div>
 </header>
-<main id="main"><div class="loading big">Opening your Wildlife Library...</div></main>
+<main id="main"><div class="loading big">Opening Wildlife Sorter...</div></main>
 <div id="view"></div>
 <div id="toast"></div>
 <datalist id="animals"></datalist>
@@ -4157,7 +4301,7 @@ async function watchRecheck(){
       $('#main').innerHTML=`<div class="loading"><h2>Finished looking again</h2><p class="big" style="white-space:pre-line">${esc(s.summary||'')}</p><button class="btn main" onclick="refresh()">Show Check me</button></div>`;
       return;
     }
-    if(TAB==='check'){
+    if(TAB==='check'&&MAIN==='sorted'){
       const what=s.state==='looking'?`Looking: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} photos`
         :s.state==='moving'?`Done looking - now putting the photos in their folders: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} (${(s.moved||0).toLocaleString()} moved so far)`
         :s.state==='learning'?`First learning from your own sorted photos: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} (only the first time takes long)`
@@ -4178,16 +4322,99 @@ function labelFromInput(v){
     ||(LABELS.filter(l=>plain(l.en).includes(pv)||plain(l.af).includes(pv)).length===1?LABELS.find(l=>plain(l.en).includes(pv)||plain(l.af).includes(pv)):null);
 }
 async function waitReady(){
-  while(true){const s=await get('/api/status'); if(s.ready) return;
+  while(true){const s=await get('/api/status'); if(s.ready) return true;
+    if(s.nolib){
+      if(MAIN==='sorted') $('#main').innerHTML=`<div class="loading"><p class="big" style="white-space:pre-line">${esc(s.moving?'Your sorted photos are being moved to another disc right now.':s.text)}</p>
+        ${s.lib?'<p class="muted">Connect the disc, then click Try again.</p><button class="btn main" onclick="showMain(\'sorted\')">Try again</button>'
+          :'<p class="muted">Sort a folder of photos first (tab 1) - your Wildlife Library is made then.</p><button class="btn main" onclick="showMain(\'sort\')">1. Sort the photos</button>'}</div>`;
+      return false;
+    }
     $('#main').innerHTML=`<div class="loading big">Reading your Wildlife Library...<br><span class="muted">${s.scanned.toLocaleString()} photos so far</span></div>`;
     await new Promise(r=>setTimeout(r,700));}
 }
+let MAIN='sort', LIBSTARTED=false, SORTWAS=null, SHOWCASE=null;
+function showMain(m){
+  MAIN=m; try{localStorage.setItem('wsMain',m)}catch(e){}
+  $('#m-sort').classList.toggle('on',m==='sort'); $('#m-sorted').classList.toggle('on',m==='sorted');
+  $('#subbar').style.display=m==='sorted'?'':'none';
+  closeView&&closeView();
+  if(m==='sort'){if(typeof TICKED!=='undefined'&&TICKED.size){TICKED.clear();drawTickbar()} drawSort()}
+  else if(!LIBSTARTED) startLibrary(); else if(LIBSTALE){LIBSTALE=false;refresh()} else show(TAB);
+}
 async function start(){
-  await waitReady();
+  let m='sort'; try{m=localStorage.getItem('wsMain')||'sort'}catch(e){}
+  watchSort();
+  showMain(m);
+}
+/* ---------------- 1. Sort the photos */
+async function drawSort(){
+  if(MAIN!=='sort') return;
+  const s=await get('/api/sort_status'); if(MAIN!=='sort') return;
+  if(SHOWCASE===null){SHOWCASE=[]; get('/api/showcase?n=6').then(r=>{SHOWCASE=r||[]; if(MAIN==='sort') drawSortPage(LASTSORT)})}
+  LASTSORT=s; drawSortPage(s);
+}
+let LASTSORT=null;
+function drawSortPage(s){
+  if(!s||MAIN!=='sort') return;
+  const pics=(SHOWCASE||[]).length?`<div class="showcase">${SHOWCASE.map((p,i)=>`<figure onclick="openShow(${i})"><img src="/api/photo/${p.id}?size=big" alt=""><figcaption>${both(p.en,p.af)}${p.year?' &middot; '+p.year:''}</figcaption></figure>`).join('')}</div>
+     <p class="muted small" style="margin:-12px 0 18px;text-align:right">Some of your sharpest photos - a different set every time. <a href="#" onclick="SHOWCASE=null;drawSort();return false">Show others</a></p>`
+    :`<p class="muted small" style="margin:0 0 18px">Your sharpest photos are shown here once their focus is measured (2. Sorted Photos - Focus).</p>`;
+  let box;
+  if(s.moving){
+    box=`<h2>Your sorted photos are being moved to another disc</h2><p class="big">Please sort more photos when the move has finished.</p>`;
+  } else if(s.running){
+    const pct=s.total?Math.round(100*s.done/s.total):0;
+    const what=s.state==='run'?`Sorting: <b>${s.done.toLocaleString()}</b> of <b>${s.total.toLocaleString()}</b> photos${s.left?` &middot; about ${esc(s.left)} left`:''}`
+      :s.state==='loading'?'Starting the AI...':s.state==='finding'?'Looking for the photos in the folders...':'Busy...';
+    box=`<h2>Wildlife Sorter is sorting</h2><p class="big">${what}</p>
+      ${s.state==='run'?`<div class="bar" style="margin:14px 0;max-width:none"><div style="width:${pct}%"></div></div>`:''}
+      <p class="muted">You can carry on working on the Mac, and look at your sorted photos in tab 2 meanwhile.</p>
+      <div class="row" style="flex-wrap:wrap"><button class="btn main" onclick="chooseSort()">Add more folders to the list…</button>
+      <button class="btn warn" onclick="stopSort()">Stop sorting</button></div>`;
+  } else {
+    box=`<h2>Sort photos</h2>
+      <p class="big">Choose one or more folders with photos. The AI finds the animals and puts each photo in its animal's folder in your Wildlife Library.</p>
+      <p><button class="btn main bigbtn" onclick="chooseSort()">${s.choosing?'A window to choose the folders is open…':'Choose folders to sort…'}</button></p>
+      <p class="muted small">A Mac window comes up to choose the folders, then a question or two (look behind this browser window if you do not see it).
+        Folders sorted before are not sorted again - only new photos are added. You can also drop folders on the Wildlife Sorter icon.</p>
+      ${s.state==='finished'&&s.summary?`<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px"><b>The last sorting${s.when?' ('+new Date(s.when*1000).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})+')':''}:</b>
+        <p style="white-space:pre-line;margin:6px 0 12px">${esc(s.summary)}</p><button class="btn" onclick="showMain('sorted')">See them in 2. Sorted Photos</button></div>`:''}`;
+  }
+  $('#main').innerHTML=pics+`<div class="sortcard">${box}<p class="muted small" style="margin:14px 0 0">${esc(s.place)}</p></div>`;
+}
+function openShow(i){RESULTS=SHOWCASE;VI=i;drawView()}
+async function chooseSort(){
+  const r=await post('/api/sort_choose');
+  if(!r.ok){alert(r.message);return}
+  toast('A window to choose the folders is open (maybe behind this browser window)');
+  setTimeout(drawSort,800);
+}
+async function stopSort(){
+  if(!confirm('Stop sorting?\n\nNothing is lost - sort the same folders again later and it carries on where it stopped.')) return;
+  await post('/api/sort_stop'); toast('Stopping...'); setTimeout(drawSort,1500);
+}
+async function watchSort(){   /* keeps tab 1 up to date; after sorting, tab 2 is read again */
+  while(true){
+    try{
+      const s=await get('/api/sort_status');
+      if(SORTWAS===true&&!s.running&&LIBSTARTED){post('/api/refresh').then(()=>{LIBSTALE=true})}
+      SORTWAS=s.running;
+      if(MAIN==='sort'&&VI<0){LASTSORT=s;drawSortPage(s)}
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,SORTWAS?3000:6000));
+  }
+}
+let LIBSTALE=false;
+/* ---------------- 2. Sorted Photos */
+async function startLibrary(){
+  $('#main').innerHTML='<div class="loading big">Opening your Wildlife Library...</div>';
+  if(!await waitReady()) return;
+  LIBSTARTED=true;
   const st=await get('/api/status'); $('#place').textContent='Kept on: '+st.drive;
   LABELS=await get('/api/labels'); CATS=await get('/api/categories');
   $('#animals').innerHTML=LABELS.map(l=>`<option value="${esc(l.en+(l.af?' – '+l.af:''))}">`).join('');
   CHECK=await get('/api/check'); CI=0;
+  if(MAIN!=='sorted') return;
   show(CHECK.length?'check':'find');
   const rs=await get('/api/recheck_status');
   if(['starting','reading','loading','learning','testing','looking','moving'].includes(rs.state)){show('check');watchRecheck();}
@@ -4679,7 +4906,7 @@ async function delView(){
   const p=RESULTS[VI]; const r=await post('/api/delete',{id:p.id}); if(!r.ok){alert(r.message);return}
   toast(r.message); RESULTS.splice(VI,1); CHECK=CHECK.filter(c=>c.id!==p.id);
   if(!RESULTS.length){closeView()} else {VI=Math.min(VI,RESULTS.length-1);drawView()}
-  if(TAB==='focus') drawFocusResults(); else runSearchKeep();
+  if(MAIN==='sort'){SHOWCASE=SHOWCASE.filter(x=>RESULTS.includes(x));drawSort()} else if(TAB==='focus') drawFocusResults(); else runSearchKeep();
 }
 function runSearchKeep(){const n=RESULTS.length; if($('#res')) runSearch(0)}
 /* ---------------- species list */
@@ -4893,9 +5120,9 @@ def home_main(what="home"):
         if what == "best":
             best_flow()
             return
-        if _sorting_running() and what != "home-now":
-            if _busy_window() != "home":
-                return
+        if what in ("home", "home-now"):
+            start_viewer_in_background()        # the main page: 1. Sort the photos  2. Sorted Photos
+            return
         what = "home"
         settings = _load_settings()
         lib = settings.get("library")
