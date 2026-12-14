@@ -2905,7 +2905,7 @@ def start_focus_in_background(lib, paths):
 # "Wildlife Library" window: opens in the web browser (nothing is sent anywhere - it runs on
 # this Mac only). Check the "Check me" photos, find photos, see the species list.
 VIEWER_PORT = 8765
-VIEWER_VERSION = "30"
+VIEWER_VERSION = "31"
 PRIMARY_ORDER = [".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"]
 BROWSER_EXTS = {".jpg", ".jpeg", ".png"}
 
@@ -3906,7 +3906,12 @@ def viewer_main():
                 elif u.path == "/api/sort_status":
                     self._send(sort_status())
                 elif u.path == "/api/showcase":
-                    self._send(photos.showcase(int(q.get("n", 6))) if photos.try_open() and photos.ready else [])
+                    if not photos.try_open():
+                        self._send({"photos": [], "nolib": True})
+                    elif not photos.ready:
+                        self._send({"photos": [], "wait": True, "scanned": photos.scanned})
+                    else:
+                        self._send({"photos": photos.showcase(int(q.get("n", 6)))})
                 elif u.path == "/api/labels":
                     self._send(photos.all_labels())
                 elif u.path == "/api/categories":
@@ -4350,14 +4355,27 @@ async function start(){
 async function drawSort(){
   if(MAIN!=='sort') return;
   const s=await get('/api/sort_status'); if(MAIN!=='sort') return;
-  if(SHOWCASE===null){SHOWCASE=[]; get('/api/showcase?n=6').then(r=>{SHOWCASE=r||[]; if(MAIN==='sort') drawSortPage(LASTSORT)})}
+  if(SHOWCASE===null) loadShowcase();
   LASTSORT=s; drawSortPage(s);
 }
-let LASTSORT=null;
+let LASTSORT=null, SHOWWAIT=false, SHOWNOLIB=false;
+async function loadShowcase(){   /* the library is read first (a minute with many photos): ask again until then */
+  SHOWCASE=[];
+  for(let k=0;k<200;k++){
+    let r; try{r=await get('/api/showcase?n=6')}catch(e){r={wait:true}}
+    SHOWWAIT=!!r.wait; SHOWNOLIB=!!r.nolib;
+    if(!r.wait){SHOWCASE=r.photos||[]; break}
+    if(MAIN==='sort'&&VI<0) drawSortPage(LASTSORT);
+    await new Promise(res=>setTimeout(res,3000));
+  }
+  SHOWWAIT=false; if(MAIN==='sort'&&VI<0) drawSortPage(LASTSORT);
+}
 function drawSortPage(s){
   if(!s||MAIN!=='sort') return;
   const pics=(SHOWCASE||[]).length?`<div class="showcase">${SHOWCASE.map((p,i)=>`<figure onclick="openShow(${i})"><img src="/api/photo/${p.id}?size=big" alt=""><figcaption>${both(p.en,p.af)}${p.year?' &middot; '+p.year:''}</figcaption></figure>`).join('')}</div>
      <p class="muted small" style="margin:-12px 0 18px;text-align:right">Some of your sharpest photos - a different set every time. <a href="#" onclick="SHOWCASE=null;drawSort();return false">Show others</a></p>`
+    :SHOWWAIT?`<div class="showcase">${'<figure style="cursor:default"></figure>'.repeat(6)}</div><p class="muted small" style="margin:-12px 0 18px;text-align:right">Reading your Wildlife Library - your photos come in a moment...</p>`
+    :SHOWNOLIB?''
     :`<p class="muted small" style="margin:0 0 18px">Your sharpest photos are shown here once their focus is measured (2. Sorted Photos - Focus).</p>`;
   let box;
   if(s.moving){
